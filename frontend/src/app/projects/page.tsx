@@ -64,6 +64,29 @@ const statusLabels = {
   completed: "Completado",
 }
 
+const durationLabels: Record<string, string> = {
+  corto: "Cortometraje",
+  medio: "Mediometraje",
+  largo: "Largometraje",
+}
+
+const validStatuses = ["draft", "production", "rendering", "completed"]
+
+function normalizeStoredProject(p: any): Project {
+  const rawStatus = typeof (p && p.status) === "string" ? p.status : "draft"
+  const status = (validStatuses.includes(rawStatus) ? rawStatus : "draft") as Project["status"]
+  const rawDuration = typeof (p && p.duration) === "string" ? p.duration : ""
+  return {
+    id: String((p && p.id) != null ? p.id : ""),
+    title: typeof (p && p.title) === "string" && p.title ? p.title : "Sin titulo",
+    genre: typeof (p && p.genre) === "string" && p.genre ? p.genre : "Sin genero",
+    duration: durationLabels[rawDuration] || rawDuration || "0 min",
+    status,
+    createdAt: String((p && (p.createdAt || p.created_at)) || new Date().toISOString()).split("T")[0],
+    scenes: Array.isArray(p && p.scenes) ? p.scenes.length : Number(p && p.scenes) || 0,
+    characters: Array.isArray(p && p.characters) ? p.characters.length : Number(p && p.characters) || 0,
+  }
+}
 export default function ProjectsPage() {
   const router = useRouter()
   const [projects, setProjects] = useState<Project[]>(sampleProjects)
@@ -98,8 +121,9 @@ export default function ProjectsPage() {
         if (stored) {
           const parsed = JSON.parse(stored)
           if (Array.isArray(parsed) && parsed.length > 0) {
-            const ids = new Set(parsed.map((p: Project) => p.id))
-            const merged = [...parsed, ...sampleProjects.filter((sp) => !ids.has(sp.id))]
+            const normalized = parsed.map(normalizeStoredProject).filter((p: Project) => p.id)
+            const ids = new Set(normalized.map((p: Project) => p.id))
+            const merged = [...normalized, ...sampleProjects.filter((sp) => !ids.has(sp.id))]
             setProjects(merged)
           }
         }
@@ -295,8 +319,8 @@ export default function ProjectsPage() {
                 <div className="h-40 bg-gradient-to-br from-slate-800 to-slate-900 flex items-center justify-center relative">
                   <Video className="h-12 w-12 text-slate-700 group-hover:text-cyan-600/50 transition-colors" />
                   <div className="absolute top-3 right-3">
-                    <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusColors[project.status]}`}>
-                      {statusLabels[project.status]}
+                    <span className={`px-2 py-1 rounded-full text-xs font-medium ${(statusColors[project.status] || statusColors.draft)}`}>
+                      {(statusLabels[project.status] || statusLabels.draft)}
                     </span>
                   </div>
                   <button
