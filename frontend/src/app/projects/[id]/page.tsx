@@ -13,16 +13,17 @@ import {
   BookOpen,
   Clock,
   Plus,
+  Minus,
   Trash2,
   Clapperboard,
   Camera,
   Lock,
   FileText,
   ShieldCheck,
-  Workflow,
   Send,
   MessageSquare,
   Loader2,
+  Maximize2,
 } from "lucide-react"
 
 interface Scene {
@@ -80,6 +81,7 @@ interface ChatMessage {
 }
 
 type Selection = { kind: "guion" } | { kind: "biblia" } | { kind: "clip"; id: string }
+type Pos = { x: number; y: number }
 
 const emptyCamera = {
   shot_type: "",
@@ -88,6 +90,8 @@ const emptyCamera = {
   transition_out: "",
   lens_mood: "",
 }
+
+const NODE_W = 264
 
 function buildProductionScript(scene: Scene): string {
   if (scene.production_script?.trim()) return scene.production_script
@@ -133,6 +137,18 @@ function formatDuration(totalSec: number): string {
   return `${m}:${String(s).padStart(2, "0")}`
 }
 
+function defaultPos(id: string, scenes: Scene[]): Pos {
+  if (id === "guion") return { x: 40, y: 40 }
+  if (id === "biblia") return { x: 40, y: 320 }
+  if (id === "motor") {
+    const i = scenes.length
+    return { x: 380 + (i % 4) * 330, y: 40 + Math.floor(i / 4) * 250 }
+  }
+  const idx = scenes.findIndex((s) => s.id === id)
+  const i = idx >= 0 ? idx : 0
+  return { x: 380 + (i % 4) * 330, y: 40 + Math.floor(i / 4) * 250 }
+}
+
 export default function ProjectStudioPanel() {
   const params = useParams()
   const router = useRouter()
@@ -157,6 +173,15 @@ export default function ProjectStudioPanel() {
   const [chatBusy, setChatBusy] = useState(false)
   const chatBoxRef = useRef<HTMLDivElement | null>(null)
 
+  const [positions, setPositions] = useState<Record<string, Pos>>({})
+  const [scale, setScale] = useState(0.85)
+  const [pan, setPan] = useState<Pos>({ x: 10, y: 10 })
+  const nodeRefs = useRef<Record<string, HTMLDivElement | null>>({})
+  const dragRef = useRef<{ id: string; startX: number; startY: number; orig: Pos } | null>(null)
+  const panRef = useRef<{ startX: number; startY: number; orig: Pos } | null>(null)
+  const positionsRef = useRef<Record<string, Pos>>({})
+  positionsRef.current = positions
+
   useEffect(() => {
     try {
       const stored = localStorage.getItem("video_ia_projects")
@@ -180,6 +205,9 @@ export default function ProjectStudioPanel() {
       setContinuityBible(found.continuity_bible || "")
       if (found.gate_mode === "auto" || found.gate_mode === "ask") setGateMode(found.gate_mode)
       if (typeof found.script === "string") setScriptText(found.script)
+      if (found.node_positions && typeof found.node_positions === "object") {
+        setPositions(found.node_positions)
+      }
       if (Array.isArray(found.director_chat)) {
         setChatMessages(
           found.director_chat
@@ -260,6 +288,8 @@ export default function ProjectStudioPanel() {
   const totalSec = scenes.reduce((sum, s) => sum + (Number(s.durationSec) || 0), 0)
   const approvedCount = scenes.filter((s) => s.approved).length
 
+  const posOf = (id: string): Pos => positions[id] || defaultPos(id, scenes)
+
   const updateScene = (id: string, patch: Partial<Scene>) => {
     setScenes((prev) =>
       prev.map((s) => (s.id === id ? { ...s, ...patch, production_script: undefined } : s)),
@@ -291,6 +321,7 @@ export default function ProjectStudioPanel() {
       gate_mode: gateMode,
       script: scriptText,
       director_chat: chatMessages,
+      node_positions: positions,
       scenes: scenes.map((s) => ({
         id: s.id,
         number: s.number,
@@ -399,7 +430,9 @@ export default function ProjectStudioPanel() {
       dialogues: [],
       characters_present: [],
     }
-    setScenes((prev) => [...prev, scene])
+    const nextScenes = [...scenes, scene]
+    setScenes(nextScenes)
+    setPositions((prev) => ({ ...prev, [scene.id]: defaultPos(scene.id, nextScenes) }))
     setSelection({ kind: "clip", id: scene.id })
     setNewSceneTitle("")
   }
@@ -412,13 +445,129 @@ export default function ProjectStudioPanel() {
       }
       return next
     })
+    setPositions((prev) => {
+      const copy = { ...prev }
+      delete copy[id]
+      return copy
+    })
+  }
+
+  // ---- Canvas de nodos (estilo ComfyUI) ----
+  const startNodeDrag = (e: React.PointerEvent, id: string) => {
+    e.stopPropagation()
+    dragRef.current = { id, startX: e.clientX, startY: e.clientY, orig: posOf(id) }
+    const move = (ev: PointerEvent) => {
+      const d = dragRef.current
+      if (!d) return
+      const dx = (ev.clientX - d.startX) / scale
+      const dy = (ev.clientY - d.startY) / scale
+      setPositions((prev) => ({ ...prev, [d.id]: { x: d.orig.x + dx, y: d.orig.y + dy } }))
+    }
+    const up = () => {
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", up)
+      dragRef.current = null
+      writeRecord({ node_positions: positionsRef.current })
+    }
+    window.addEventListener("pointermove", move)
+    window.addEventListener("pointerup", up)
+  }
+
+  const startPan = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest("[data-node]")) return
+    panRef.current = { startX: e.clientX, startY: e.clientY, orig: pan }
+    const move = (ev: PointerEvent) => {
+      const p = panRef.current
+      if (!p) return
+      setPan({ x: p.orig.x + (ev.clientX - p.startX), y: p.orig.y + (ev.clientY - p.startY) })
+    }
+    const up = () => {
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", up)
+      panRef.current = null
+    }
+    window.addEventListener("pointermove", move)
+    window.addEventListener("pointerup", up)
+  }
+
+  const edges: Array<[string, string]> = [["guion", "biblia"]]
+  if (scenes.length > 0) {
+    edges.push(["biblia", scenes[0].id])
+    for (let i = 0; i < scenes.length - 1; i++) edges.push([scenes[i].id, scenes[i + 1].id])
+    edges.push([scenes[scenes.length - 1].id, "motor"])
+  } else {
+    edges.push(["biblia", "motor"])
+  }
+
+  const wirePath = (from: string, to: string): string => {
+    const a = posOf(from)
+    const b = posOf(to)
+    const ha = nodeRefs.current[from]?.offsetHeight || 110
+    const hb = nodeRefs.current[to]?.offsetHeight || 110
+    const x1 = a.x + NODE_W
+    const y1 = a.y + ha / 2
+    const x2 = b.x
+    const y2 = b.y + hb / 2
+    const dx = Math.max(50, Math.abs(x2 - x1) / 2)
+    return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`
+  }
+
+  const isSelected = (id: string): boolean => {
+    if (id === "guion") return selection.kind === "guion"
+    if (id === "biblia") return selection.kind === "biblia"
+    return selection.kind === "clip" && selection.id === id
+  }
+
+  const selectNode = (id: string) => {
+    if (id === "guion") setSelection({ kind: "guion" })
+    else if (id === "biblia") setSelection({ kind: "biblia" })
+    else if (id !== "motor") setSelection({ kind: "clip", id })
+  }
+
+  const nodeShell = (
+    id: string,
+    headerCls: string,
+    icon: React.ReactNode,
+    title: string,
+    body: React.ReactNode,
+    opts?: { noInput?: boolean; noOutput?: boolean },
+  ) => {
+    const p = posOf(id)
+    const sel = isSelected(id)
+    return (
+      <div
+        data-node="1"
+        ref={(el) => {
+          nodeRefs.current[id] = el
+        }}
+        className={`absolute rounded-lg overflow-visible bg-[#171a21] border shadow-2xl shadow-black/60 ${
+          sel ? "border-cyan-400 ring-2 ring-cyan-500/60" : "border-slate-600/70"
+        }`}
+        style={{ left: p.x, top: p.y, width: NODE_W }}
+        onPointerDown={() => selectNode(id)}
+      >
+        {!opts?.noInput && (
+          <span className="absolute -left-[7px] top-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full bg-slate-300 border-2 border-slate-500 z-10" />
+        )}
+        {!opts?.noOutput && (
+          <span className="absolute -right-[7px] top-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full bg-cyan-300 border-2 border-cyan-600 z-10" />
+        )}
+        <div
+          className={`flex items-center gap-2 px-3 py-2 rounded-t-lg cursor-grab active:cursor-grabbing select-none ${headerCls}`}
+          onPointerDown={(e) => startNodeDrag(e, id)}
+        >
+          {icon}
+          <span className="text-xs font-bold tracking-wide text-white truncate">{title}</span>
+        </div>
+        <div className="px-3 py-2.5">{body}</div>
+      </div>
+    )
   }
 
   const inputCls =
     "w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-600"
   const labelCls = "block text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-1"
   const nodeCls = "bg-slate-900 border border-slate-700/80 rounded-xl shadow-xl shadow-black/40"
-  const connector = <div className="w-px h-7 bg-cyan-700/70 mx-auto" />
 
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
@@ -568,130 +717,170 @@ export default function ProjectStudioPanel() {
             </div>
           </aside>
 
-          {/* CANVAS DE FLUJO */}
-          <section
-            className="flex-1 xl:overflow-y-auto order-2 bg-slate-900/40"
-            style={{
-              backgroundImage: "radial-gradient(circle, rgba(148,163,184,0.16) 1px, transparent 1px)",
-              backgroundSize: "22px 22px",
-            }}
-          >
-            <div className="p-6 max-w-[580px] mx-auto">
-              <p className="flex items-center justify-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-slate-400 mb-5">
-                <Workflow className="h-4 w-4 text-cyan-400" /> Flujo de producción
-              </p>
-
+          {/* CANVAS DE NODOS */}
+          <section className="flex-1 relative overflow-hidden order-2 bg-[#0b0e13] min-h-[560px] xl:min-h-0 select-none">
+            <div className="absolute top-3 left-3 z-20 bg-slate-900/85 border border-slate-700 rounded-lg px-3 py-2 text-[11px] text-slate-400 backdrop-blur">
+              Arrastra un nodo por su barra de título · arrastra el fondo para desplazar el lienzo
+            </div>
+            <div className="absolute top-3 right-3 z-20 flex items-center gap-1 bg-slate-900/85 border border-slate-700 rounded-lg p-1 backdrop-blur">
               <button
-                onClick={() => setSelection({ kind: "guion" })}
-                className={`w-full text-left ${nodeCls} border-t-4 border-t-cyan-500 p-4 transition-all ${
-                  selection.kind === "guion" ? "ring-2 ring-cyan-500" : "hover:border-slate-500"
-                }`}
+                onClick={() => setScale((s) => Math.max(0.35, +(s - 0.1).toFixed(2)))}
+                className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-700 rounded"
+                aria-label="Alejar"
               >
-                <p className="flex items-center gap-2 text-sm font-semibold text-white">
-                  <FileText className="h-4 w-4 text-cyan-400" /> Nodo Guion
-                </p>
-                {logline && <p className="text-xs text-slate-300 italic mt-1">{logline}</p>}
-                <p className="text-[11px] text-slate-500 mt-1">
-                  {scriptText ? `${scriptText.length} caracteres de guion cargados` : "Sin guion cargado"}
-                </p>
+                <Minus className="h-4 w-4" />
               </button>
-
-              {connector}
-
+              <span className="text-[11px] text-slate-300 w-10 text-center">{Math.round(scale * 100)}%</span>
               <button
-                onClick={() => setSelection({ kind: "biblia" })}
-                className={`w-full text-left ${nodeCls} border-t-4 border-t-purple-500 p-4 transition-all ${
-                  selection.kind === "biblia" ? "ring-2 ring-purple-500" : "hover:border-slate-500"
-                }`}
+                onClick={() => setScale((s) => Math.min(1.6, +(s + 0.1).toFixed(2)))}
+                className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-700 rounded"
+                aria-label="Acercar"
               >
-                <p className="flex items-center gap-2 text-sm font-semibold text-white">
-                  <BookOpen className="h-4 w-4 text-purple-400" /> Nodo Biblia
-                </p>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  {characters.length} personajes · {locations.length} locaciones · continuidad{" "}
-                  {continuityBible ? "definida" : "sin definir"}
-                </p>
+                <Plus className="h-4 w-4" />
               </button>
+              <button
+                onClick={() => {
+                  setScale(0.85)
+                  setPan({ x: 10, y: 10 })
+                }}
+                className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-700 rounded"
+                aria-label="Encuadrar"
+              >
+                <Maximize2 className="h-4 w-4" />
+              </button>
+            </div>
 
-              {scenes.length === 0 ? (
-                <>
-                  {connector}
-                  <div className={`${nodeCls} border-dashed p-6 text-center`}>
-                    <p className="text-sm text-slate-300 font-medium mb-1">El flujo no tiene clips</p>
-                    <p className="text-xs text-slate-500">
-                      Sube el guion desde el Nodo Guion o agrega el primer clip abajo. Si en la lista viste
-                      este mismo título con clips, abriste su copia vacía (el duplicado).
+            <div className="absolute inset-0 cursor-grab active:cursor-grabbing" onPointerDown={startPan}>
+              <div
+                className="absolute origin-top-left"
+                style={{
+                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
+                  width: 4000,
+                  height: 3000,
+                  backgroundImage: "radial-gradient(circle, rgba(148,163,184,0.18) 1.2px, transparent 1.2px)",
+                  backgroundSize: "26px 26px",
+                }}
+              >
+                <svg className="absolute inset-0 pointer-events-none" width={4000} height={3000}>
+                  {edges.map(([a, b]) => (
+                    <path key={`${a}-${b}`} d={wirePath(a, b)} fill="none" stroke="#0891b2" strokeWidth={2.5} opacity={0.85} />
+                  ))}
+                </svg>
+
+                {nodeShell(
+                  "guion",
+                  "bg-cyan-800",
+                  <FileText className="h-4 w-4 text-white" />,
+                  "GUION",
+                  <>
+                    {logline ? (
+                      <p className="text-[11px] text-slate-300 italic line-clamp-3">{logline}</p>
+                    ) : (
+                      <p className="text-[11px] text-slate-500">Sin logline</p>
+                    )}
+                    <p className="text-[11px] text-slate-500 mt-1.5">
+                      {scriptText ? `${scriptText.length} caracteres cargados` : "Sin guion cargado"}
                     </p>
-                  </div>
-                </>
-              ) : (
-                scenes.map((s) => {
+                  </>,
+                  { noInput: true },
+                )}
+
+                {nodeShell(
+                  "biblia",
+                  "bg-purple-800",
+                  <BookOpen className="h-4 w-4 text-white" />,
+                  "BIBLIA",
+                  <>
+                    <p className="text-[11px] text-slate-300">
+                      {characters.length} personajes · {locations.length} locaciones
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Continuidad {continuityBible ? "definida" : "sin definir"}
+                    </p>
+                    {characters.slice(0, 3).map((c) => (
+                      <p key={c.id} className="text-[11px] text-slate-400 mt-1 truncate">
+                        • {c.name}
+                        {c.role ? ` — ${c.role}` : ""}
+                      </p>
+                    ))}
+                  </>,
+                )}
+
+                {scenes.map((s) => {
                   const names = presentNames(s)
-                  const isActive = selection.kind === "clip" && selection.id === s.id
                   return (
                     <div key={s.id}>
-                      {connector}
-                      <button
-                        onClick={() => setSelection({ kind: "clip", id: s.id })}
-                        className={`w-full text-left ${nodeCls} p-4 transition-all ${
-                          isActive ? "ring-2 ring-cyan-500 border-cyan-600" : "hover:border-slate-500"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <span className="font-mono text-xs font-bold text-cyan-400">CLIP {s.number}</span>
-                          <span className="flex items-center gap-2">
+                      {nodeShell(
+                        s.id,
+                        s.approved ? "bg-emerald-800" : "bg-slate-700",
+                        <Clapperboard className="h-4 w-4 text-white" />,
+                        `CLIP ${s.number}`,
+                        <>
+                          <p className="text-xs font-semibold text-slate-100 line-clamp-2">{s.slugline || s.title}</p>
+                          {s.summary && <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">{s.summary}</p>}
+                          {s.prompt && (
+                            <p className="text-[10px] text-slate-500 font-mono mt-1.5 line-clamp-2">{s.prompt}</p>
+                          )}
+                          <div className="flex items-center justify-between mt-2">
                             <span className="flex items-center gap-1 text-[11px] text-slate-400">
                               <Clock className="h-3 w-3" /> {s.durationSec || 6}s
+                              {names.length > 0 ? ` · ${names.length} pers.` : ""}
                             </span>
                             {s.approved ? (
-                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-600/20 text-emerald-300 font-medium">
-                                Aprobado
+                              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-600/25 text-emerald-300 font-semibold">
+                                APROBADO
                               </span>
                             ) : (
-                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">Pendiente</span>
+                              <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">
+                                PENDIENTE
+                              </span>
                             )}
-                          </span>
-                        </div>
-                        <p className="text-sm font-semibold text-white">{s.slugline || s.title}</p>
-                        {s.summary && <p className="text-xs text-slate-400 mt-1 line-clamp-2">{s.summary}</p>}
-                        {s.prompt && <p className="text-[11px] text-slate-500 font-mono mt-2 line-clamp-3">{s.prompt}</p>}
-                        {names.length > 0 && (
-                          <p className="flex items-center gap-1 text-[11px] text-slate-400 mt-2">
-                            <Users className="h-3 w-3" /> {names.join(", ")}
-                          </p>
-                        )}
-                      </button>
+                          </div>
+                        </>,
+                      )}
                     </div>
                   )
-                })
-              )}
+                })}
 
-              {connector}
-              <div className={`${nodeCls} border-t-4 border-t-amber-500 p-4 text-center`}>
-                <p className="flex items-center justify-center gap-2 text-sm font-semibold text-white">
-                  <Lock className="h-4 w-4 text-amber-400" /> Nodo Motor
-                </p>
-                <p className="text-xs text-slate-400 mt-1">
-                  Generación de video en espera: se conecta en la fase del motor, solo para clips aprobados
-                  por la compuerta. Sin generación simulada.
-                </p>
-              </div>
+                {nodeShell(
+                  "motor",
+                  "bg-amber-700",
+                  <Lock className="h-4 w-4 text-white" />,
+                  "MOTOR",
+                  <p className="text-[11px] text-slate-300">
+                    Generación de video en espera: se conecta en su fase, solo para clips aprobados. Sin
+                    generación simulada.
+                  </p>,
+                  { noOutput: true },
+                )}
 
-              <div className="flex gap-2 mt-6">
-                <input
-                  value={newSceneTitle}
-                  onChange={(e) => setNewSceneTitle(e.target.value)}
-                  placeholder="Título del nuevo clip"
-                  className={inputCls}
-                />
-                <button
-                  onClick={handleAddScene}
-                  disabled={!newSceneTitle.trim()}
-                  className="shrink-0 flex items-center gap-1 px-3 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white text-sm rounded-lg border border-slate-700 transition-colors"
-                >
-                  <Plus className="h-4 w-4" /> Clip
-                </button>
+                {scenes.length === 0 && (
+                  <div
+                    className="absolute text-[12px] text-slate-500 max-w-[300px] leading-relaxed"
+                    style={{ left: 380, top: 320 }}
+                  >
+                    Este proyecto no tiene clips: el flujo va directo de la Biblia al Motor. Sube el guion
+                    desde el nodo GUION o agrega un clip abajo. Si en la lista viste este mismo título con
+                    clips, abriste su copia vacía (el duplicado).
+                  </div>
+                )}
               </div>
+            </div>
+
+            <div className="absolute bottom-3 left-3 z-20 flex gap-2 bg-slate-900/85 border border-slate-700 rounded-lg p-2 backdrop-blur">
+              <input
+                value={newSceneTitle}
+                onChange={(e) => setNewSceneTitle(e.target.value)}
+                placeholder="Título del nuevo clip"
+                className="w-52 px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-md text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-600"
+              />
+              <button
+                onClick={handleAddScene}
+                disabled={!newSceneTitle.trim()}
+                className="flex items-center gap-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white text-sm rounded-md border border-slate-600 transition-colors"
+              >
+                <Plus className="h-4 w-4" /> Nodo clip
+              </button>
             </div>
           </section>
 
@@ -807,7 +996,7 @@ export default function ProjectStudioPanel() {
                 </h3>
                 {!selected ? (
                   <div className={`${nodeCls} p-6 text-center text-sm text-slate-400`}>
-                    Selecciona un nodo del flujo para ver y editar su producción.
+                    Selecciona un nodo del lienzo para ver y editar su producción.
                   </div>
                 ) : (
                   <div className="space-y-4">
