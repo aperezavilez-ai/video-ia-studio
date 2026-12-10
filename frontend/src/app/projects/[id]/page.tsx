@@ -8,7 +8,6 @@ import {
   Save,
   CheckCircle2,
   Sparkles,
-  Video,
   Users,
   MapPin,
   BookOpen,
@@ -18,6 +17,9 @@ import {
   Clapperboard,
   Camera,
   Lock,
+  FileText,
+  ShieldCheck,
+  Workflow,
 } from "lucide-react"
 
 interface Scene {
@@ -26,6 +28,7 @@ interface Scene {
   title: string
   prompt: string
   status: "pending" | "generating" | "completed"
+  approved?: boolean
   durationSec: number
   slugline?: string
   location?: string
@@ -138,6 +141,7 @@ export default function ProjectStudioPanel() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [savedSuccess, setSavedSuccess] = useState(false)
   const [newSceneTitle, setNewSceneTitle] = useState("")
+  const [gateMode, setGateMode] = useState<"ask" | "auto">("ask")
 
   useEffect(() => {
     try {
@@ -160,6 +164,7 @@ export default function ProjectStudioPanel() {
       setProjectGenre(found.genre || "")
       setLogline(found.logline || "")
       setContinuityBible(found.continuity_bible || "")
+      if (found.gate_mode === "auto" || found.gate_mode === "ask") setGateMode(found.gate_mode)
       if (typeof found.script === "string") setScriptText(found.script)
       const mappedScenes: Scene[] = Array.isArray(found.scenes)
         ? found.scenes.map((s: any, idx: number) => ({
@@ -168,6 +173,7 @@ export default function ProjectStudioPanel() {
             title: s.title || `Clip ${idx + 1}`,
             prompt: s.prompt || "",
             status: s.status || "pending",
+            approved: Boolean(s.approved),
             durationSec: Number(s.durationSec || s.duration_sec || 6),
             slugline: s.slugline,
             location: s.location,
@@ -222,6 +228,7 @@ export default function ProjectStudioPanel() {
   const selected = scenes.find((s) => s.id === selectedId) || scenes[0] || null
   const selectedCamera = selected?.camera || emptyCamera
   const totalSec = scenes.reduce((sum, s) => sum + (Number(s.durationSec) || 0), 0)
+  const approvedCount = scenes.filter((s) => s.approved).length
 
   const updateScene = (id: string, patch: Partial<Scene>) => {
     setScenes((prev) =>
@@ -242,6 +249,7 @@ export default function ProjectStudioPanel() {
             genre: projectGenre,
             logline,
             continuity_bible: continuityBible,
+            gate_mode: gateMode,
             script: scriptText,
             scenes: scenes.map((s) => ({
               id: s.id,
@@ -249,6 +257,7 @@ export default function ProjectStudioPanel() {
               title: s.title,
               prompt: s.prompt,
               status: s.status,
+              approved: Boolean(s.approved),
               durationSec: s.durationSec,
               slugline: s.slugline,
               location: s.location,
@@ -288,6 +297,7 @@ export default function ProjectStudioPanel() {
       title: newSceneTitle.trim(),
       prompt: "",
       status: "pending",
+      approved: false,
       durationSec: 6,
       dialogues: [],
       characters_present: [],
@@ -308,11 +318,12 @@ export default function ProjectStudioPanel() {
   const inputCls =
     "w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-600"
   const labelCls = "block text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-1"
+  const nodeCls = "bg-slate-900 border border-slate-700/80 rounded-xl shadow-xl shadow-black/40"
 
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-      <header className="border-b border-slate-800 bg-slate-950/80 backdrop-blur-md sticky top-0 z-40">
-        <div className="container mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <header className="border-b border-slate-800 bg-slate-950/90 backdrop-blur-md sticky top-0 z-40">
+        <div className="px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => router.push("/projects")}
@@ -324,11 +335,9 @@ export default function ProjectStudioPanel() {
             <Film className="h-6 w-6 text-cyan-400 shrink-0" />
             <div className="min-w-0">
               <h1 className="text-lg font-bold text-white leading-tight truncate">
-                {projectTitle || "Panel de producción"}
+                {projectTitle || "Estudio de producción"}
               </h1>
-              <p className="text-xs text-slate-400">
-                {projectGenre} · Panel de producción
-              </p>
+              <p className="text-xs text-slate-400">{projectGenre} · Estudio de producción</p>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -339,47 +348,51 @@ export default function ProjectStudioPanel() {
             )}
             <button
               onClick={handleSave}
-              className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium rounded-lg transition-colors border border-slate-700"
+              className="flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium rounded-lg transition-colors"
             >
               <Save className="h-4 w-4" /> Guardar
             </button>
-            <button
-              onClick={() => router.push(`/projects/${projectId}/script`)}
-              className="hidden md:flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium rounded-lg transition-colors"
-            >
-              <Sparkles className="h-4 w-4" /> Generar desde guion
-            </button>
           </div>
         </div>
-        <div className="border-t border-slate-800/60">
-          <div className="container mx-auto px-4 py-2 flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-400">
-            <span className="flex items-center gap-1">
-              <Clapperboard className="h-3.5 w-3.5 text-cyan-400" /> {scenes.length} clips
+        <div className="border-t border-slate-800/60 px-4 py-2 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-400">
+          <span className="flex items-center gap-1">
+            <Clapperboard className="h-3.5 w-3.5 text-cyan-400" /> {scenes.length} clips · {formatDuration(totalSec)}
+          </span>
+          <span className="flex items-center gap-1">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" /> {approvedCount} aprobados por la compuerta
+          </span>
+          <span className="flex items-center gap-2">
+            <Lock className="h-3.5 w-3.5 text-amber-400" /> Compuerta:
+            <span className="flex rounded-lg overflow-hidden border border-slate-700">
+              <button
+                onClick={() => setGateMode("ask")}
+                className={`px-2.5 py-1 ${gateMode === "ask" ? "bg-cyan-600 text-white" : "bg-slate-800 text-slate-300"}`}
+              >
+                Preguntar
+              </button>
+              <button
+                onClick={() => setGateMode("auto")}
+                className={`px-2.5 py-1 ${gateMode === "auto" ? "bg-cyan-600 text-white" : "bg-slate-800 text-slate-300"}`}
+              >
+                Automático
+              </button>
             </span>
-            <span className="flex items-center gap-1">
-              <Clock className="h-3.5 w-3.5 text-cyan-400" /> Duración estimada {formatDuration(totalSec)}
-            </span>
-            <span className="flex items-center gap-1">
-              <Users className="h-3.5 w-3.5 text-cyan-400" /> {characters.length} personajes en biblia
-            </span>
-            <span className="flex items-center gap-1">
-              <Lock className="h-3.5 w-3.5 text-amber-400" /> Generación de video: en espera (fase del motor)
-            </span>
-          </div>
+          </span>
+          <span className="flex items-center gap-1">
+            <Lock className="h-3.5 w-3.5 text-amber-400" /> Motor de video: en espera (su fase)
+          </span>
         </div>
       </header>
 
       {!loaded ? (
-        <div className="flex-1 flex items-center justify-center text-slate-400 text-sm">
-          Cargando proyecto…
-        </div>
+        <div className="flex-1 flex items-center justify-center text-slate-400 text-sm">Cargando proyecto…</div>
       ) : notFound ? (
         <div className="flex-1 flex flex-col items-center justify-center gap-4 px-4 text-center">
           <Film className="h-12 w-12 text-slate-700" />
           <p className="text-slate-300 font-medium">Este proyecto no está guardado en este navegador.</p>
           <p className="text-slate-500 text-sm max-w-md">
-            Los proyectos de Cinema IA Studio se guardan localmente por ahora; la fase de Supabase los hará
-            visibles desde cualquier equipo.
+            Por ahora los proyectos viven en este navegador; la fase de Supabase los hará visibles desde
+            cualquier equipo.
           </p>
           <button
             onClick={() => router.push("/projects")}
@@ -389,14 +402,30 @@ export default function ProjectStudioPanel() {
           </button>
         </div>
       ) : (
-        <div className="flex-1 container mx-auto px-4 py-6 grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)_400px]">
-          {/* BIBLIA */}
-          <aside className="space-y-6 order-2 lg:order-1">
-            <section className="bg-slate-900/60 border border-slate-800 rounded-xl p-4">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-white mb-3">
-                <BookOpen className="h-4 w-4 text-cyan-400" /> Biblia del proyecto
+        <div className="flex-1 flex flex-col lg:flex-row lg:min-h-0">
+          <aside className="lg:w-[300px] shrink-0 lg:overflow-y-auto border-b lg:border-b-0 lg:border-r border-slate-800 p-4 space-y-4 bg-slate-950 order-2 lg:order-1">
+            <div className={`${nodeCls} border-t-4 border-t-cyan-500 p-4`}>
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-white mb-2">
+                <FileText className="h-4 w-4 text-cyan-400" /> Nodo Guion
               </h3>
-              {logline && <p className="text-xs text-slate-300 italic mb-3">{logline}</p>}
+              {logline && <p className="text-xs text-slate-300 italic mb-2">{logline}</p>}
+              {scriptText ? (
+                <p className="text-[11px] text-slate-500 leading-relaxed line-clamp-6">{scriptText.slice(0, 600)}</p>
+              ) : (
+                <p className="text-xs text-slate-500">Este proyecto no trae guion cargado.</p>
+              )}
+              <button
+                onClick={() => router.push(`/projects/${projectId}/script`)}
+                className="mt-3 flex items-center gap-2 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium rounded-lg border border-slate-700 transition-colors"
+              >
+                <Sparkles className="h-3.5 w-3.5" /> Generar desde guion
+              </button>
+            </div>
+
+            <div className={`${nodeCls} border-t-4 border-t-purple-500 p-4`}>
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-white mb-3">
+                <BookOpen className="h-4 w-4 text-purple-400" /> Nodo Biblia
+              </h3>
               <label className={labelCls}>Biblia de continuidad</label>
               <textarea
                 value={continuityBible}
@@ -405,294 +434,312 @@ export default function ProjectStudioPanel() {
                 placeholder="Reglas de continuidad: vestuario, peinado, props, luz…"
                 className={inputCls}
               />
-            </section>
-
-            <section className="bg-slate-900/60 border border-slate-800 rounded-xl p-4">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-white mb-3">
-                <Users className="h-4 w-4 text-purple-400" /> Personajes ({characters.length})
-              </h3>
-              {characters.length === 0 ? (
-                <p className="text-xs text-slate-500">
-                  Sin personajes en la biblia. Llegan con el desglose del guion.
+              <div className="mt-4">
+                <p className="flex items-center gap-2 text-xs font-semibold text-slate-300 mb-2">
+                  <Users className="h-3.5 w-3.5 text-purple-400" /> Personajes ({characters.length})
                 </p>
-              ) : (
-                <ul className="space-y-3">
-                  {characters.map((c) => (
-                    <li key={c.id} className="border-b border-slate-800/70 pb-3 last:border-0 last:pb-0">
-                      <p className="text-sm font-medium text-white">{c.name}</p>
-                      {c.role && <p className="text-xs text-cyan-300">{c.role}</p>}
-                      {c.appearance && <p className="text-xs text-slate-400 mt-1">{c.appearance}</p>}
-                      {c.wardrobe && (
-                        <p className="text-xs text-slate-500 mt-0.5">Vestuario: {c.wardrobe}</p>
-                      )}
-                      {c.voice_type && (
-                        <p className="text-xs text-slate-500 mt-0.5">Voz: {c.voice_type}</p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section className="bg-slate-900/60 border border-slate-800 rounded-xl p-4">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-white mb-3">
-                <MapPin className="h-4 w-4 text-emerald-400" /> Locaciones ({locations.length})
-              </h3>
-              {locations.length === 0 ? (
-                <p className="text-xs text-slate-500">Sin locaciones registradas en la biblia.</p>
-              ) : (
-                <ul className="space-y-3">
-                  {locations.map((l, i) => (
-                    <li key={`${l.name}-${i}`} className="border-b border-slate-800/70 pb-3 last:border-0 last:pb-0">
-                      <p className="text-sm font-medium text-white">
-                        {l.name}
-                        {l.time_of_day ? <span className="text-slate-400 font-normal"> · {l.time_of_day}</span> : null}
-                      </p>
-                      {l.description && <p className="text-xs text-slate-400 mt-1">{l.description}</p>}
-                      {l.lighting && <p className="text-xs text-slate-500 mt-0.5">Luz: {l.lighting}</p>}
-                      {l.atmosphere && <p className="text-xs text-slate-500 mt-0.5">Atmósfera: {l.atmosphere}</p>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+                {characters.length === 0 ? (
+                  <p className="text-xs text-slate-500">Sin personajes: llegan con el desglose del guion.</p>
+                ) : (
+                  <ul className="space-y-3">
+                    {characters.map((c) => (
+                      <li key={c.id} className="border-b border-slate-800/70 pb-3 last:border-0 last:pb-0">
+                        <p className="text-sm font-medium text-white">{c.name}</p>
+                        {c.role && <p className="text-xs text-cyan-300">{c.role}</p>}
+                        {c.appearance && <p className="text-xs text-slate-400 mt-1">{c.appearance}</p>}
+                        {c.wardrobe && <p className="text-xs text-slate-500 mt-0.5">Vestuario: {c.wardrobe}</p>}
+                        {c.voice_type && <p className="text-xs text-slate-500 mt-0.5">Voz: {c.voice_type}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div className="mt-4">
+                <p className="flex items-center gap-2 text-xs font-semibold text-slate-300 mb-2">
+                  <MapPin className="h-3.5 w-3.5 text-emerald-400" /> Locaciones ({locations.length})
+                </p>
+                {locations.length === 0 ? (
+                  <p className="text-xs text-slate-500">Sin locaciones registradas en la biblia.</p>
+                ) : (
+                  <ul className="space-y-3">
+                    {locations.map((l, i) => (
+                      <li key={`${l.name}-${i}`} className="border-b border-slate-800/70 pb-3 last:border-0 last:pb-0">
+                        <p className="text-sm font-medium text-white">
+                          {l.name}
+                          {l.time_of_day ? <span className="text-slate-400 font-normal"> · {l.time_of_day}</span> : null}
+                        </p>
+                        {l.description && <p className="text-xs text-slate-400 mt-1">{l.description}</p>}
+                        {l.lighting && <p className="text-xs text-slate-500 mt-0.5">Luz: {l.lighting}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
           </aside>
 
-          {/* CLIPS */}
-          <section className="order-1 lg:order-2">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-white mb-3">
-              <Video className="h-4 w-4 text-cyan-400" /> Clips del proyecto
-            </h3>
-            {scenes.length === 0 ? (
-              <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-6 text-center">
-                <p className="text-sm text-slate-400 mb-2">Este proyecto aún no tiene clips.</p>
-                <p className="text-xs text-slate-500">
-                  Sube el guion desde «Generar desde guion» o agrega el primer clip abajo.
-                </p>
-              </div>
-            ) : (
-              <ul className="space-y-2">
-                {scenes.map((s) => {
+          <section
+            className="flex-1 lg:overflow-y-auto order-1 lg:order-2 bg-slate-900/40"
+            style={{
+              backgroundImage: "radial-gradient(circle, rgba(148,163,184,0.16) 1px, transparent 1px)",
+              backgroundSize: "22px 22px",
+            }}
+          >
+            <div className="p-6 max-w-[580px] mx-auto">
+              <p className="flex items-center justify-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-slate-400 mb-5">
+                <Workflow className="h-4 w-4 text-cyan-400" /> Flujo de producción
+              </p>
+
+              {scenes.length === 0 ? (
+                <div className={`${nodeCls} border-dashed p-6 text-center`}>
+                  <p className="text-sm text-slate-300 font-medium mb-1">El flujo está vacío</p>
+                  <p className="text-xs text-slate-500">
+                    Este proyecto no tiene clips: sube su guion desde el Nodo Guion o agrega el primer clip
+                    abajo. Si en la lista viste este mismo título con clips, abriste su copia vacía (el
+                    duplicado).
+                  </p>
+                </div>
+              ) : (
+                scenes.map((s, idx) => {
                   const names = presentNames(s)
                   const isActive = selected?.id === s.id
                   return (
-                    <li key={s.id}>
+                    <div key={s.id}>
+                      {idx > 0 && <div className="w-px h-7 bg-cyan-700/70 mx-auto" />}
                       <button
                         onClick={() => setSelectedId(s.id)}
-                        className={`w-full text-left p-3 rounded-xl border transition-colors ${
-                          isActive
-                            ? "bg-cyan-600/10 border-cyan-600/50"
-                            : "bg-slate-900/60 border-slate-800 hover:border-slate-600"
+                        className={`w-full text-left ${nodeCls} p-4 transition-all ${
+                          isActive ? "ring-2 ring-cyan-500 border-cyan-600" : "hover:border-slate-500"
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-medium text-white truncate">
-                            <span className="text-cyan-400 font-mono text-xs mr-2">#{s.number}</span>
-                            {s.slugline || s.title}
-                          </span>
-                          <span className="shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
-                            Pendiente
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-[11px] text-slate-400">
-                          <span className="flex items-center gap-1">
-                            <Clock className="h-3 w-3" /> {s.durationSec || 6}s
-                          </span>
-                          {s.mood && <span>{s.mood}</span>}
-                          {names.length > 0 && (
-                            <span className="flex items-center gap-1">
-                              <Users className="h-3 w-3" /> {names.join(", ")}
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <span className="font-mono text-xs font-bold text-cyan-400">CLIP {s.number}</span>
+                          <span className="flex items-center gap-2">
+                            <span className="flex items-center gap-1 text-[11px] text-slate-400">
+                              <Clock className="h-3 w-3" /> {s.durationSec || 6}s
                             </span>
-                          )}
+                            {s.approved ? (
+                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-600/20 text-emerald-300 font-medium">
+                                Aprobado
+                              </span>
+                            ) : (
+                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">Pendiente</span>
+                            )}
+                          </span>
                         </div>
-                        {s.summary && (
-                          <p className="text-xs text-slate-500 mt-1 line-clamp-2">{s.summary}</p>
+                        <p className="text-sm font-semibold text-white">{s.slugline || s.title}</p>
+                        {s.summary && <p className="text-xs text-slate-400 mt-1 line-clamp-2">{s.summary}</p>}
+                        {s.prompt && <p className="text-[11px] text-slate-500 font-mono mt-2 line-clamp-3">{s.prompt}</p>}
+                        {names.length > 0 && (
+                          <p className="flex items-center gap-1 text-[11px] text-slate-400 mt-2">
+                            <Users className="h-3 w-3" /> {names.join(", ")}
+                          </p>
                         )}
                       </button>
-                    </li>
+                    </div>
                   )
-                })}
-              </ul>
-            )}
+                })
+              )}
 
-            <div className="flex gap-2 mt-4">
-              <input
-                value={newSceneTitle}
-                onChange={(e) => setNewSceneTitle(e.target.value)}
-                placeholder="Título del nuevo clip"
-                className={inputCls}
-              />
-              <button
-                onClick={handleAddScene}
-                disabled={!newSceneTitle.trim()}
-                className="shrink-0 flex items-center gap-1 px-3 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white text-sm rounded-lg border border-slate-700 transition-colors"
-              >
-                <Plus className="h-4 w-4" /> Clip
-              </button>
+              <div className="w-px h-7 bg-cyan-700/70 mx-auto" />
+              <div className={`${nodeCls} border-t-4 border-t-amber-500 p-4 text-center`}>
+                <p className="flex items-center justify-center gap-2 text-sm font-semibold text-white">
+                  <Lock className="h-4 w-4 text-amber-400" /> Nodo Motor
+                </p>
+                <p className="text-xs text-slate-400 mt-1">
+                  Generación de video en espera: se conecta en la fase del motor, solo para clips aprobados
+                  por la compuerta. Sin generación simulada.
+                </p>
+              </div>
+
+              <div className="flex gap-2 mt-6">
+                <input
+                  value={newSceneTitle}
+                  onChange={(e) => setNewSceneTitle(e.target.value)}
+                  placeholder="Título del nuevo clip"
+                  className={inputCls}
+                />
+                <button
+                  onClick={handleAddScene}
+                  disabled={!newSceneTitle.trim()}
+                  className="shrink-0 flex items-center gap-1 px-3 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white text-sm rounded-lg border border-slate-700 transition-colors"
+                >
+                  <Plus className="h-4 w-4" /> Clip
+                </button>
+              </div>
             </div>
           </section>
 
-          {/* DETALLE DEL CLIP */}
-          <section className="order-3">
+          <aside className="lg:w-[400px] shrink-0 lg:overflow-y-auto border-t lg:border-t-0 lg:border-l border-slate-800 p-4 bg-slate-950 order-3">
             <h3 className="flex items-center gap-2 text-sm font-semibold text-white mb-3">
-              <Camera className="h-4 w-4 text-cyan-400" /> Detalle del clip
+              <Camera className="h-4 w-4 text-cyan-400" /> Inspector del clip
             </h3>
             {!selected ? (
-              <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-6 text-center text-sm text-slate-400">
-                Selecciona un clip para ver y editar su producción.
+              <div className={`${nodeCls} p-6 text-center text-sm text-slate-400`}>
+                Selecciona un nodo del flujo para ver y editar su producción.
               </div>
             ) : (
-              <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-4 space-y-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-white truncate">
-                      Clip #{selected.number} — {selected.title}
-                    </p>
-                    {selected.slugline && <p className="text-xs text-cyan-300 truncate">{selected.slugline}</p>}
-                  </div>
-                  <button
-                    onClick={() => handleDeleteScene(selected.id)}
-                    className="p-2 text-slate-500 hover:text-red-400 hover:bg-slate-800 rounded-lg transition-colors"
-                    aria-label="Eliminar clip"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-
-                <div>
-                  <label className={labelCls}>Guion de producción</label>
-                  <pre className="text-[11px] leading-relaxed text-slate-300 whitespace-pre-wrap font-mono bg-slate-950/70 border border-slate-800 rounded-lg p-3 max-h-72 overflow-y-auto">
-                    {buildProductionScript(selected)}
-                  </pre>
-                </div>
-
-                <div>
-                  <label className={labelCls}>Prompt de generación</label>
-                  <textarea
-                    value={selected.prompt}
-                    onChange={(e) => updateScene(selected.id, { prompt: e.target.value })}
-                    rows={4}
-                    className={inputCls}
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className={labelCls}>Plano</label>
-                    <input
-                      value={selectedCamera.shot_type}
-                      onChange={(e) =>
-                        updateScene(selected.id, {
-                          camera: { ...selectedCamera, shot_type: e.target.value },
-                        })
-                      }
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Movimiento</label>
-                    <input
-                      value={selectedCamera.movement}
-                      onChange={(e) =>
-                        updateScene(selected.id, {
-                          camera: { ...selectedCamera, movement: e.target.value },
-                        })
-                      }
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Duración (s)</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={60}
-                      value={selected.durationSec}
-                      onChange={(e) =>
-                        updateScene(selected.id, { durationSec: Number(e.target.value) || 6 })
-                      }
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Mood</label>
-                    <input
-                      value={selected.mood || ""}
-                      onChange={(e) => updateScene(selected.id, { mood: e.target.value })}
-                      className={inputCls}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className={labelCls}>Intención visual</label>
-                  <textarea
-                    value={selected.visual_intention || ""}
-                    onChange={(e) => updateScene(selected.id, { visual_intention: e.target.value })}
-                    rows={2}
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className={labelCls}>Intención verbal</label>
-                  <textarea
-                    value={selected.verbal_intention || ""}
-                    onChange={(e) => updateScene(selected.id, { verbal_intention: e.target.value })}
-                    rows={2}
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className={labelCls}>Continuidad de vestuario</label>
-                  <textarea
-                    value={selected.wardrobe_continuity || ""}
-                    onChange={(e) => updateScene(selected.id, { wardrobe_continuity: e.target.value })}
-                    rows={2}
-                    className={inputCls}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className={labelCls}>Continuidad entra</label>
-                    <textarea
-                      value={selected.continuity_in || ""}
-                      onChange={(e) => updateScene(selected.id, { continuity_in: e.target.value })}
-                      rows={2}
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Continuidad sale</label>
-                    <textarea
-                      value={selected.continuity_out || ""}
-                      onChange={(e) => updateScene(selected.id, { continuity_out: e.target.value })}
-                      rows={2}
-                      className={inputCls}
-                    />
-                  </div>
-                </div>
-
-                <div className="border-t border-slate-800 pt-4">
-                  <button
-                    disabled
-                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-800/60 text-slate-400 text-sm font-medium rounded-lg border border-slate-700/60 cursor-not-allowed"
-                  >
-                    <Lock className="h-4 w-4" /> Generar video — llega con la fase del motor
-                  </button>
-                  <p className="text-[11px] text-slate-500 mt-2 text-center">
-                    Sin generación simulada: este botón se activa cuando el motor real esté conectado.
+              <div className="space-y-4">
+                <div className={`${nodeCls} border-t-4 ${selected.approved ? "border-t-emerald-500" : "border-t-amber-500"} p-4`}>
+                  <p className="flex items-center gap-2 text-sm font-semibold text-white mb-1">
+                    <ShieldCheck className="h-4 w-4 text-emerald-400" /> Compuerta de autorización
                   </p>
+                  <p className="text-xs text-slate-400 mb-3">
+                    Modo {gateMode === "ask" ? "Preguntar" : "Automático"}: sin aprobación, el motor no
+                    generará este clip en su fase.
+                  </p>
+                  {selected.approved ? (
+                    <div className="flex items-center gap-2">
+                      <span className="flex items-center gap-1 text-xs text-emerald-300 bg-emerald-950/60 border border-emerald-800 px-3 py-1.5 rounded-md">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Plan aprobado
+                      </span>
+                      <button
+                        onClick={() => updateScene(selected.id, { approved: false })}
+                        className="text-xs text-slate-400 hover:text-white underline"
+                      >
+                        Quitar aprobación
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => updateScene(selected.id, { approved: true })}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium rounded-lg transition-colors"
+                    >
+                      Aprobar plan de este clip
+                    </button>
+                  )}
                 </div>
 
-                <button
-                  onClick={handleSave}
-                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium rounded-lg transition-colors"
-                >
-                  <Save className="h-4 w-4" /> Guardar cambios del proyecto
-                </button>
+                <div className={`${nodeCls} p-4 space-y-4`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-white truncate">
+                        Clip #{selected.number} — {selected.title}
+                      </p>
+                      {selected.slugline && <p className="text-xs text-cyan-300 truncate">{selected.slugline}</p>}
+                    </div>
+                    <button
+                      onClick={() => handleDeleteScene(selected.id)}
+                      className="p-2 text-slate-500 hover:text-red-400 hover:bg-slate-800 rounded-lg transition-colors"
+                      aria-label="Eliminar clip"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <div>
+                    <label className={labelCls}>Guion de producción</label>
+                    <pre className="text-[11px] leading-relaxed text-slate-300 whitespace-pre-wrap font-mono bg-slate-950/70 border border-slate-800 rounded-lg p-3 max-h-72 overflow-y-auto">
+                      {buildProductionScript(selected)}
+                    </pre>
+                  </div>
+
+                  <div>
+                    <label className={labelCls}>Prompt de generación</label>
+                    <textarea
+                      value={selected.prompt}
+                      onChange={(e) => updateScene(selected.id, { prompt: e.target.value })}
+                      rows={4}
+                      className={inputCls}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className={labelCls}>Plano</label>
+                      <input
+                        value={selectedCamera.shot_type}
+                        onChange={(e) => updateScene(selected.id, { camera: { ...selectedCamera, shot_type: e.target.value } })}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Movimiento</label>
+                      <input
+                        value={selectedCamera.movement}
+                        onChange={(e) => updateScene(selected.id, { camera: { ...selectedCamera, movement: e.target.value } })}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Duración (s)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={60}
+                        value={selected.durationSec}
+                        onChange={(e) => updateScene(selected.id, { durationSec: Number(e.target.value) || 6 })}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Mood</label>
+                      <input
+                        value={selected.mood || ""}
+                        onChange={(e) => updateScene(selected.id, { mood: e.target.value })}
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className={labelCls}>Intención visual</label>
+                    <textarea
+                      value={selected.visual_intention || ""}
+                      onChange={(e) => updateScene(selected.id, { visual_intention: e.target.value })}
+                      rows={2}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Intención verbal</label>
+                    <textarea
+                      value={selected.verbal_intention || ""}
+                      onChange={(e) => updateScene(selected.id, { verbal_intention: e.target.value })}
+                      rows={2}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Continuidad de vestuario</label>
+                    <textarea
+                      value={selected.wardrobe_continuity || ""}
+                      onChange={(e) => updateScene(selected.id, { wardrobe_continuity: e.target.value })}
+                      rows={2}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className={labelCls}>Continuidad entra</label>
+                      <textarea
+                        value={selected.continuity_in || ""}
+                        onChange={(e) => updateScene(selected.id, { continuity_in: e.target.value })}
+                        rows={2}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Continuidad sale</label>
+                      <textarea
+                        value={selected.continuity_out || ""}
+                        onChange={(e) => updateScene(selected.id, { continuity_out: e.target.value })}
+                        rows={2}
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={handleSave}
+                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium rounded-lg transition-colors"
+                  >
+                    <Save className="h-4 w-4" /> Guardar cambios del proyecto
+                  </button>
+                </div>
               </div>
             )}
-          </section>
+          </aside>
         </div>
       )}
     </main>
