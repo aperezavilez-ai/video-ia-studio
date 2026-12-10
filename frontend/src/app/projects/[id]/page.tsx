@@ -4,7 +4,6 @@ import { useState, useEffect, useRef } from "react"
 import { useParams, useRouter } from "next/navigation"
 import {
   Film,
-  ArrowLeft,
   Save,
   CheckCircle2,
   Sparkles,
@@ -15,15 +14,16 @@ import {
   Plus,
   Minus,
   Trash2,
+  ShieldCheck,
+  Send,
+  Loader2,
+  ChevronDown,
   Clapperboard,
   Camera,
   Lock,
   FileText,
-  ShieldCheck,
-  Send,
-  MessageSquare,
-  Loader2,
-  Maximize2,
+  Image as ImageIcon,
+  User,
 } from "lucide-react"
 
 interface Scene {
@@ -65,6 +65,7 @@ interface Character {
   appearance?: string
   wardrobe?: string
   voice_type?: string
+  image?: string
 }
 
 interface LocationT {
@@ -80,7 +81,12 @@ interface ChatMessage {
   content: string
 }
 
-type Selection = { kind: "guion" } | { kind: "biblia" } | { kind: "clip"; id: string }
+type Selection =
+  | { kind: "guion" }
+  | { kind: "biblia" }
+  | { kind: "clip"; id: string }
+  | { kind: "character"; id: string }
+
 type Pos = { x: number; y: number }
 
 const emptyCamera = {
@@ -91,7 +97,7 @@ const emptyCamera = {
   lens_mood: "",
 }
 
-const NODE_W = 264
+const NODE_W = 208
 
 function buildProductionScript(scene: Scene): string {
   if (scene.production_script?.trim()) return scene.production_script
@@ -137,16 +143,21 @@ function formatDuration(totalSec: number): string {
   return `${m}:${String(s).padStart(2, "0")}`
 }
 
-function defaultPos(id: string, scenes: Scene[]): Pos {
+function defaultPos(id: string, scenes: Scene[], characters: Character[]): Pos {
   if (id === "guion") return { x: 40, y: 40 }
-  if (id === "biblia") return { x: 40, y: 320 }
+  if (id === "biblia") return { x: 40, y: 300 }
+  if (id.startsWith("char:")) {
+    const cid = id.slice(5)
+    const i = Math.max(0, characters.findIndex((c) => c.id === cid))
+    return { x: 300 + i * 232, y: 40 }
+  }
   if (id === "motor") {
-    const i = scenes.length
-    return { x: 380 + (i % 4) * 330, y: 40 + Math.floor(i / 4) * 250 }
+    const rows = Math.max(1, Math.ceil(scenes.length / 6))
+    return { x: 40, y: 560 + rows * 250 }
   }
   const idx = scenes.findIndex((s) => s.id === id)
   const i = idx >= 0 ? idx : 0
-  return { x: 380 + (i % 4) * 330, y: 40 + Math.floor(i / 4) * 250 }
+  return { x: 40 + (i % 6) * 232, y: 560 + Math.floor(i / 6) * 250 }
 }
 
 export default function ProjectStudioPanel() {
@@ -172,15 +183,21 @@ export default function ProjectStudioPanel() {
   const [chatInput, setChatInput] = useState("")
   const [chatBusy, setChatBusy] = useState(false)
   const chatBoxRef = useRef<HTMLDivElement | null>(null)
+  const [viewTab, setViewTab] = useState<"canvas" | "tablero">("canvas")
 
   const [positions, setPositions] = useState<Record<string, Pos>>({})
-  const [scale, setScale] = useState(0.85)
-  const [pan, setPan] = useState<Pos>({ x: 10, y: 10 })
+  const [scale, setScale] = useState(0.8)
+  const [pan, setPan] = useState<Pos>({ x: 8, y: 8 })
   const nodeRefs = useRef<Record<string, HTMLDivElement | null>>({})
+  const canvasRef = useRef<HTMLElement | null>(null)
   const dragRef = useRef<{ id: string; startX: number; startY: number; orig: Pos } | null>(null)
   const panRef = useRef<{ startX: number; startY: number; orig: Pos } | null>(null)
   const positionsRef = useRef<Record<string, Pos>>({})
   positionsRef.current = positions
+  const scaleRef = useRef(scale)
+  scaleRef.current = scale
+  const panRefState = useRef(pan)
+  panRefState.current = pan
 
   useEffect(() => {
     try {
@@ -256,6 +273,7 @@ export default function ProjectStudioPanel() {
             appearance: c.appearance,
             wardrobe: c.wardrobe,
             voice_type: c.voice_type,
+            image: c.image || c.image_url || c.photo || c.avatar || "",
           })),
         )
       }
@@ -282,13 +300,37 @@ export default function ProjectStudioPanel() {
     if (box) box.scrollTop = box.scrollHeight
   }, [chatMessages, chatBusy])
 
+  // Zoom con rueda del raton, centrado en el cursor (como ComfyUI)
+  useEffect(() => {
+    const el = canvasRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const rect = el.getBoundingClientRect()
+      const mx = e.clientX - rect.left
+      const my = e.clientY - rect.top
+      const s = scaleRef.current
+      const p = panRefState.current
+      const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1
+      const ns = Math.min(1.8, Math.max(0.15, s * factor))
+      const wx = (mx - p.x) / s
+      const wy = (my - p.y) / s
+      setScale(ns)
+      setPan({ x: mx - wx * ns, y: my - wy * ns })
+    }
+    el.addEventListener("wheel", onWheel, { passive: false })
+    return () => el.removeEventListener("wheel", onWheel)
+  }, [loaded, viewTab])
+
   const selected =
     selection.kind === "clip" ? scenes.find((s) => s.id === selection.id) || null : null
+  const selectedCharacter =
+    selection.kind === "character" ? characters.find((c) => c.id === selection.id) || null : null
   const selectedCamera = selected?.camera || emptyCamera
   const totalSec = scenes.reduce((sum, s) => sum + (Number(s.durationSec) || 0), 0)
   const approvedCount = scenes.filter((s) => s.approved).length
 
-  const posOf = (id: string): Pos => positions[id] || defaultPos(id, scenes)
+  const posOf = (id: string): Pos => positions[id] || defaultPos(id, scenes, characters)
 
   const updateScene = (id: string, patch: Partial<Scene>) => {
     setScenes((prev) =>
@@ -432,7 +474,7 @@ export default function ProjectStudioPanel() {
     }
     const nextScenes = [...scenes, scene]
     setScenes(nextScenes)
-    setPositions((prev) => ({ ...prev, [scene.id]: defaultPos(scene.id, nextScenes) }))
+    setPositions((prev) => ({ ...prev, [scene.id]: defaultPos(scene.id, nextScenes, characters) }))
     setSelection({ kind: "clip", id: scene.id })
     setNewSceneTitle("")
   }
@@ -452,15 +494,22 @@ export default function ProjectStudioPanel() {
     })
   }
 
-  // ---- Canvas de nodos (estilo ComfyUI) ----
+  const handleClearLayout = () => {
+    setPositions({})
+    writeRecord({ node_positions: {} })
+    setScale(0.8)
+    setPan({ x: 8, y: 8 })
+  }
+
+  // ---- Lienzo de nodos ----
   const startNodeDrag = (e: React.PointerEvent, id: string) => {
     e.stopPropagation()
     dragRef.current = { id, startX: e.clientX, startY: e.clientY, orig: posOf(id) }
     const move = (ev: PointerEvent) => {
       const d = dragRef.current
       if (!d) return
-      const dx = (ev.clientX - d.startX) / scale
-      const dy = (ev.clientY - d.startY) / scale
+      const dx = (ev.clientX - d.startX) / scaleRef.current
+      const dy = (ev.clientY - d.startY) / scaleRef.current
       setPositions((prev) => ({ ...prev, [d.id]: { x: d.orig.x + dx, y: d.orig.y + dy } }))
     }
     const up = () => {
@@ -490,46 +539,89 @@ export default function ProjectStudioPanel() {
     window.addEventListener("pointerup", up)
   }
 
-  const edges: Array<[string, string]> = [["guion", "biblia"]]
+  const allNodeIds = [
+    "guion",
+    "biblia",
+    ...characters.map((c) => `char:${c.id}`),
+    ...scenes.map((s) => s.id),
+    "motor",
+  ]
+
+  const fitView = () => {
+    const el = canvasRef.current
+    if (!el) return
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    for (const id of allNodeIds) {
+      const p = posOf(id)
+      const h = nodeRefs.current[id]?.offsetHeight || 190
+      minX = Math.min(minX, p.x)
+      minY = Math.min(minY, p.y)
+      maxX = Math.max(maxX, p.x + NODE_W)
+      maxY = Math.max(maxY, p.y + h)
+    }
+    if (!isFinite(minX)) return
+    const cw = el.clientWidth
+    const ch = el.clientHeight
+    const bw = Math.max(1, maxX - minX)
+    const bh = Math.max(1, maxY - minY)
+    const s = Math.min(1.1, Math.max(0.15, Math.min((cw - 48) / bw, (ch - 48) / bh)))
+    setScale(s)
+    setPan({ x: (cw - bw * s) / 2 - minX * s, y: (ch - bh * s) / 2 - minY * s })
+  }
+
+  type Edge = { from: string; to: string; kind: "main" | "ref" }
+  const edges: Edge[] = [{ from: "guion", to: "biblia", kind: "main" }]
+  for (const c of characters) edges.push({ from: "biblia", to: `char:${c.id}`, kind: "main" })
+  for (const c of characters) {
+    for (const s of scenes) {
+      if (presentNames(s).includes(c.name)) {
+        edges.push({ from: `char:${c.id}`, to: s.id, kind: "ref" })
+      }
+    }
+  }
   if (scenes.length > 0) {
-    edges.push(["biblia", scenes[0].id])
-    for (let i = 0; i < scenes.length - 1; i++) edges.push([scenes[i].id, scenes[i + 1].id])
-    edges.push([scenes[scenes.length - 1].id, "motor"])
+    edges.push({ from: "biblia", to: scenes[0].id, kind: "main" })
+    for (let i = 0; i < scenes.length - 1; i++) {
+      edges.push({ from: scenes[i].id, to: scenes[i + 1].id, kind: "main" })
+    }
+    edges.push({ from: scenes[scenes.length - 1].id, to: "motor", kind: "main" })
   } else {
-    edges.push(["biblia", "motor"])
+    edges.push({ from: "biblia", to: "motor", kind: "main" })
   }
 
   const wirePath = (from: string, to: string): string => {
     const a = posOf(from)
     const b = posOf(to)
-    const ha = nodeRefs.current[from]?.offsetHeight || 110
-    const hb = nodeRefs.current[to]?.offsetHeight || 110
-    const x1 = a.x + NODE_W
-    const y1 = a.y + ha / 2
-    const x2 = b.x
-    const y2 = b.y + hb / 2
-    const dx = Math.max(50, Math.abs(x2 - x1) / 2)
-    return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`
+    const ha = nodeRefs.current[from]?.offsetHeight || 170
+    const x1 = a.x + NODE_W / 2
+    const y1 = a.y + ha
+    const x2 = b.x + NODE_W / 2
+    const y2 = b.y
+    const dy = Math.max(40, Math.abs(y2 - y1) / 2)
+    return `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`
   }
 
   const isSelected = (id: string): boolean => {
     if (id === "guion") return selection.kind === "guion"
     if (id === "biblia") return selection.kind === "biblia"
+    if (id.startsWith("char:")) return selection.kind === "character" && selection.id === id.slice(5)
     return selection.kind === "clip" && selection.id === id
   }
 
   const selectNode = (id: string) => {
     if (id === "guion") setSelection({ kind: "guion" })
     else if (id === "biblia") setSelection({ kind: "biblia" })
+    else if (id.startsWith("char:")) setSelection({ kind: "character", id: id.slice(5) })
     else if (id !== "motor") setSelection({ kind: "clip", id })
   }
 
   const nodeShell = (
     id: string,
-    headerCls: string,
-    icon: React.ReactNode,
-    title: string,
-    body: React.ReactNode,
+    zone: React.ReactNode,
+    caption: React.ReactNode,
     opts?: { noInput?: boolean; noOutput?: boolean },
   ) => {
     const p = posOf(id)
@@ -540,54 +632,55 @@ export default function ProjectStudioPanel() {
         ref={(el) => {
           nodeRefs.current[id] = el
         }}
-        className={`absolute rounded-lg overflow-visible bg-[#171a21] border shadow-2xl shadow-black/60 ${
-          sel ? "border-cyan-400 ring-2 ring-cyan-500/60" : "border-slate-600/70"
+        className={`absolute rounded-md bg-[#17181c] border shadow-xl shadow-black/50 overflow-visible ${
+          sel ? "border-sky-400 ring-2 ring-sky-500/50" : "border-[#33343a]"
         }`}
         style={{ left: p.x, top: p.y, width: NODE_W }}
         onPointerDown={() => selectNode(id)}
       >
         {!opts?.noInput && (
-          <span className="absolute -left-[7px] top-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full bg-slate-300 border-2 border-slate-500 z-10" />
+          <span className="absolute left-1/2 -translate-x-1/2 -top-[6px] h-3 w-3 rounded-full bg-slate-200 border-2 border-slate-500 z-10" />
         )}
         {!opts?.noOutput && (
-          <span className="absolute -right-[7px] top-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full bg-cyan-300 border-2 border-cyan-600 z-10" />
+          <span className="absolute left-1/2 -translate-x-1/2 -bottom-[6px] h-3 w-3 rounded-full bg-sky-300 border-2 border-sky-600 z-10" />
         )}
         <div
-          className={`flex items-center gap-2 px-3 py-2 rounded-t-lg cursor-grab active:cursor-grabbing select-none ${headerCls}`}
+          className="cursor-grab active:cursor-grabbing select-none"
           onPointerDown={(e) => startNodeDrag(e, id)}
         >
-          {icon}
-          <span className="text-xs font-bold tracking-wide text-white truncate">{title}</span>
+          {zone}
         </div>
-        <div className="px-3 py-2.5">{body}</div>
+        <div className="px-2.5 py-2">{caption}</div>
       </div>
     )
   }
 
+  const imgZone = (content: React.ReactNode) => (
+    <div className="h-[104px] bg-black/70 rounded-t-md flex items-center justify-center overflow-hidden relative">
+      {content}
+    </div>
+  )
+
   const inputCls =
-    "w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-600"
+    "w-full px-3 py-2 bg-[#1d1e23] border border-[#33343a] rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-600"
   const labelCls = "block text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-1"
-  const nodeCls = "bg-slate-900 border border-slate-700/80 rounded-xl shadow-xl shadow-black/40"
+  const cardCls = "bg-[#141519] border border-[#26272c] rounded-xl"
+
+  const pendingScenes = scenes.filter((s) => !s.approved)
+  const approvedScenes = scenes.filter((s) => s.approved)
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-      <header className="border-b border-slate-800 bg-slate-950/90 backdrop-blur-md sticky top-0 z-40">
-        <div className="px-4 py-3 flex items-center justify-between gap-3">
+    <main className="min-h-screen bg-[#0e0e10] text-slate-100 flex flex-col">
+      <header className="border-b border-[#26272c] bg-[#0e0e10]/95 sticky top-0 z-40">
+        <div className="px-4 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <button
-              onClick={() => router.push("/projects")}
-              className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
-              aria-label="Volver a proyectos"
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </button>
-            <Film className="h-6 w-6 text-cyan-400 shrink-0" />
-            <div className="min-w-0">
-              <h1 className="text-lg font-bold text-white leading-tight truncate">
-                {projectTitle || "Estudio de producción"}
-              </h1>
-              <p className="text-xs text-slate-400">{projectGenre} · Estudio de producción</p>
-            </div>
+            <Film className="h-5 w-5 text-sky-400 shrink-0" />
+            <h1 className="text-base font-bold text-white leading-tight truncate">
+              {projectTitle || "Estudio"}
+            </h1>
+            <span className="hidden md:inline text-xs text-slate-500">
+              {projectGenre} · {scenes.length} clips · {formatDuration(totalSec)} · {approvedCount} aprobados
+            </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {savedSuccess && (
@@ -597,39 +690,11 @@ export default function ProjectStudioPanel() {
             )}
             <button
               onClick={handleSave}
-              className="flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium rounded-lg transition-colors"
+              className="flex items-center gap-2 px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium rounded-full transition-colors"
             >
               <Save className="h-4 w-4" /> Guardar
             </button>
           </div>
-        </div>
-        <div className="border-t border-slate-800/60 px-4 py-2 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-400">
-          <span className="flex items-center gap-1">
-            <Clapperboard className="h-3.5 w-3.5 text-cyan-400" /> {scenes.length} clips · {formatDuration(totalSec)}
-          </span>
-          <span className="flex items-center gap-1">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" /> {approvedCount} aprobados por la compuerta
-          </span>
-          <span className="flex items-center gap-2">
-            <Lock className="h-3.5 w-3.5 text-amber-400" /> Compuerta:
-            <span className="flex rounded-lg overflow-hidden border border-slate-700">
-              <button
-                onClick={() => setGateMode("ask")}
-                className={`px-2.5 py-1 ${gateMode === "ask" ? "bg-cyan-600 text-white" : "bg-slate-800 text-slate-300"}`}
-              >
-                Preguntar
-              </button>
-              <button
-                onClick={() => setGateMode("auto")}
-                className={`px-2.5 py-1 ${gateMode === "auto" ? "bg-cyan-600 text-white" : "bg-slate-800 text-slate-300"}`}
-              >
-                Automático
-              </button>
-            </span>
-          </span>
-          <span className="flex items-center gap-1">
-            <Lock className="h-3.5 w-3.5 text-amber-400" /> Motor de video: en espera (su fase)
-          </span>
         </div>
       </header>
 
@@ -645,7 +710,7 @@ export default function ProjectStudioPanel() {
           </p>
           <button
             onClick={() => router.push("/projects")}
-            className="px-5 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium rounded-lg transition-colors"
+            className="px-5 py-2.5 bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium rounded-full transition-colors"
           >
             Volver a Mis Proyectos
           </button>
@@ -653,15 +718,16 @@ export default function ProjectStudioPanel() {
       ) : (
         <div className="flex-1 flex flex-col xl:flex-row xl:min-h-0">
           {/* CHAT DEL DIRECTOR */}
-          <aside className="xl:w-[380px] shrink-0 flex flex-col border-b xl:border-b-0 xl:border-r border-slate-800 bg-slate-950 order-1 xl:min-h-0">
-            <div className="px-4 py-3 border-b border-slate-800/70 flex items-center gap-2">
-              <MessageSquare className="h-4 w-4 text-cyan-400" />
-              <h2 className="text-sm font-semibold text-white">Director</h2>
-              <span className="text-[11px] text-slate-500">Conoce la biblia y los planes de este proyecto</span>
+          <aside className="xl:w-[420px] shrink-0 flex flex-col border-b xl:border-b-0 xl:border-r border-[#26272c] bg-[#101113] order-1 xl:min-h-0">
+            <div className="px-4 py-3 border-b border-[#26272c] flex items-center gap-2">
+              <span className="text-sm font-semibold text-white truncate">{projectTitle}</span>
+              <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#1d1e23] border border-[#33343a] text-slate-400">
+                Director
+              </span>
             </div>
-            <div ref={chatBoxRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-3 min-h-[320px] xl:min-h-0">
+            <div ref={chatBoxRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-4 min-h-[320px] xl:min-h-0">
               {chatMessages.length === 0 ? (
-                <div className="text-xs text-slate-500 leading-relaxed space-y-2">
+                <div className="text-[13px] text-slate-500 leading-relaxed space-y-2">
                   <p>
                     Soy tu Director. Pídeme revisar un clip por su número, ajustar un prompt, cuidar la
                     continuidad entre escenas o preparar el plan de producción.
@@ -670,14 +736,18 @@ export default function ProjectStudioPanel() {
                 </div>
               ) : (
                 chatMessages.map((m, i) => (
-                  <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+                  <div key={i}>
+                    {m.role === "assistant" && (
+                      <p className="text-[11px] font-semibold text-sky-400 mb-1">Director</p>
+                    )}
+                    {m.role === "user" && <p className="text-[11px] font-semibold text-slate-400 mb-1">Tú</p>}
                     <div
-                      className={`max-w-[88%] px-3 py-2 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap ${
+                      className={`px-3.5 py-2.5 rounded-xl text-sm leading-relaxed whitespace-pre-wrap ${
                         m.role === "user"
-                          ? "bg-cyan-600 text-white rounded-br-md"
+                          ? "bg-[#22314e] text-slate-100"
                           : m.role === "system"
-                            ? "bg-amber-950/60 border border-amber-800/70 text-amber-200 rounded-bl-md text-xs"
-                            : "bg-slate-800/90 text-slate-100 rounded-bl-md"
+                            ? "bg-amber-950/60 border border-amber-800/70 text-amber-200 text-xs"
+                            : "bg-[#17181c] border border-[#26272c] text-slate-200"
                       }`}
                     >
                       {m.content}
@@ -686,212 +756,412 @@ export default function ProjectStudioPanel() {
                 ))
               )}
               {chatBusy && (
-                <div className="flex justify-start">
-                  <div className="flex items-center gap-2 px-3 py-2 rounded-2xl rounded-bl-md bg-slate-800/90 text-slate-300 text-sm">
-                    <Loader2 className="h-4 w-4 animate-spin" /> El Director está pensando…
-                  </div>
+                <div className="flex items-center gap-2 text-slate-400 text-sm">
+                  <Loader2 className="h-4 w-4 animate-spin" /> El Director está pensando…
                 </div>
               )}
             </div>
-            <div className="p-3 border-t border-slate-800/70 flex gap-2">
-              <textarea
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault()
-                    void sendChat()
-                  }
-                }}
-                rows={2}
-                placeholder="Escríbele al Director… (Enter para enviar)"
-                className="flex-1 px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-600 resize-none"
-              />
-              <button
-                onClick={() => void sendChat()}
-                disabled={!chatInput.trim() || chatBusy}
-                className="self-end flex items-center gap-1 px-3 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors"
-              >
-                <Send className="h-4 w-4" /> Enviar
-              </button>
+            <div className="p-3 border-t border-[#26272c] space-y-2">
+              <div className="flex gap-2">
+                <textarea
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault()
+                      void sendChat()
+                    }
+                  }}
+                  rows={2}
+                  placeholder="Escribe tu mensaje…"
+                  className="flex-1 px-3 py-2 bg-[#17181c] border border-[#33343a] rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-600 resize-none"
+                />
+                <button
+                  onClick={() => void sendChat()}
+                  disabled={!chatInput.trim() || chatBusy}
+                  className="self-end p-2.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white rounded-lg transition-colors"
+                  aria-label="Enviar"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="flex rounded-full overflow-hidden border border-[#33343a] text-[11px]">
+                  <button
+                    onClick={() => setGateMode("ask")}
+                    className={`px-2.5 py-1 ${gateMode === "ask" ? "bg-sky-600 text-white" : "bg-[#1d1e23] text-slate-300"}`}
+                  >
+                    Preguntar
+                  </button>
+                  <button
+                    onClick={() => setGateMode("auto")}
+                    className={`px-2.5 py-1 ${gateMode === "auto" ? "bg-sky-600 text-white" : "bg-[#1d1e23] text-slate-300"}`}
+                  >
+                    Auto
+                  </button>
+                </span>
+                <span className="text-[11px] text-slate-500">Compuerta de autorización</span>
+              </div>
             </div>
           </aside>
 
-          {/* CANVAS DE NODOS */}
-          <section className="flex-1 relative overflow-hidden order-2 bg-[#0b0e13] min-h-[560px] xl:min-h-0 select-none">
-            <div className="absolute top-3 left-3 z-20 bg-slate-900/85 border border-slate-700 rounded-lg px-3 py-2 text-[11px] text-slate-400 backdrop-blur">
-              Arrastra un nodo por su barra de título · arrastra el fondo para desplazar el lienzo
-            </div>
-            <div className="absolute top-3 right-3 z-20 flex items-center gap-1 bg-slate-900/85 border border-slate-700 rounded-lg p-1 backdrop-blur">
+          {/* ESTUDIO */}
+          <section className="flex-1 flex flex-col order-2 xl:min-h-0 bg-[#0e0e10]">
+            <div className="px-4 pt-3 flex flex-wrap items-center gap-3">
               <button
-                onClick={() => setScale((s) => Math.max(0.35, +(s - 0.1).toFixed(2)))}
-                className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-700 rounded"
-                aria-label="Alejar"
+                onClick={() => router.push("/projects")}
+                className="flex items-center gap-2 px-4 py-2 bg-[#17181c] border border-[#33343a] hover:border-slate-500 rounded-full text-sm font-semibold text-white transition-colors"
               >
-                <Minus className="h-4 w-4" />
-              </button>
-              <span className="text-[11px] text-slate-300 w-10 text-center">{Math.round(scale * 100)}%</span>
-              <button
-                onClick={() => setScale((s) => Math.min(1.6, +(s + 0.1).toFixed(2)))}
-                className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-700 rounded"
-                aria-label="Acercar"
-              >
-                <Plus className="h-4 w-4" />
+                {projectTitle} <ChevronDown className="h-4 w-4 text-slate-400" />
               </button>
               <button
-                onClick={() => {
-                  setScale(0.85)
-                  setPan({ x: 10, y: 10 })
-                }}
-                className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-700 rounded"
-                aria-label="Encuadrar"
+                onClick={() => router.push("/projects/new")}
+                className="px-4 py-2 bg-[#17181c] border border-[#33343a] hover:border-slate-500 rounded-full text-sm text-slate-200 transition-colors"
               >
-                <Maximize2 className="h-4 w-4" />
+                + Nuevo
+              </button>
+              <div className="flex-1" />
+              <button
+                onClick={handleClearLayout}
+                className="px-4 py-2 border border-red-400/70 text-red-300 hover:bg-red-950/40 rounded-full text-sm transition-colors"
+              >
+                Limpiar todo
+              </button>
+              <button
+                onClick={() => router.push("/projects")}
+                className="px-5 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-full text-sm font-medium transition-colors"
+              >
+                Volver
               </button>
             </div>
 
-            <div className="absolute inset-0 cursor-grab active:cursor-grabbing" onPointerDown={startPan}>
-              <div
-                className="absolute origin-top-left"
-                style={{
-                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
-                  width: 4000,
-                  height: 3000,
-                  backgroundImage: "radial-gradient(circle, rgba(148,163,184,0.18) 1.2px, transparent 1.2px)",
-                  backgroundSize: "26px 26px",
-                }}
+            <div className="px-4 pt-3 flex items-center gap-2">
+              <button
+                onClick={() => setViewTab("canvas")}
+                className={`px-4 py-1.5 rounded-full text-sm border transition-colors ${
+                  viewTab === "canvas"
+                    ? "border-sky-500 text-white bg-sky-600/20"
+                    : "border-[#33343a] text-slate-400 hover:text-white"
+                }`}
               >
-                <svg className="absolute inset-0 pointer-events-none" width={4000} height={3000}>
-                  {edges.map(([a, b]) => (
-                    <path key={`${a}-${b}`} d={wirePath(a, b)} fill="none" stroke="#0891b2" strokeWidth={2.5} opacity={0.85} />
-                  ))}
-                </svg>
+                Canvas
+              </button>
+              <button
+                onClick={() => setViewTab("tablero")}
+                className={`px-4 py-1.5 rounded-full text-sm border transition-colors ${
+                  viewTab === "tablero"
+                    ? "border-sky-500 text-white bg-sky-600/20"
+                    : "border-[#33343a] text-slate-400 hover:text-white"
+                }`}
+              >
+                Tablero
+              </button>
+              <div className="flex-1" />
+              <p className="hidden lg:block text-[11px] text-slate-500">
+                Arrastra los nodos para acomodarlos · Rueda del ratón: zoom · Arrastra el fondo para moverte
+              </p>
+            </div>
 
-                {nodeShell(
-                  "guion",
-                  "bg-cyan-800",
-                  <FileText className="h-4 w-4 text-white" />,
-                  "GUION",
-                  <>
-                    {logline ? (
-                      <p className="text-[11px] text-slate-300 italic line-clamp-3">{logline}</p>
-                    ) : (
-                      <p className="text-[11px] text-slate-500">Sin logline</p>
-                    )}
-                    <p className="text-[11px] text-slate-500 mt-1.5">
-                      {scriptText ? `${scriptText.length} caracteres cargados` : "Sin guion cargado"}
-                    </p>
-                  </>,
-                  { noInput: true },
-                )}
-
-                {nodeShell(
-                  "biblia",
-                  "bg-purple-800",
-                  <BookOpen className="h-4 w-4 text-white" />,
-                  "BIBLIA",
-                  <>
-                    <p className="text-[11px] text-slate-300">
-                      {characters.length} personajes · {locations.length} locaciones
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      Continuidad {continuityBible ? "definida" : "sin definir"}
-                    </p>
-                    {characters.slice(0, 3).map((c) => (
-                      <p key={c.id} className="text-[11px] text-slate-400 mt-1 truncate">
-                        • {c.name}
-                        {c.role ? ` — ${c.role}` : ""}
-                      </p>
-                    ))}
-                  </>,
-                )}
-
-                {scenes.map((s) => {
-                  const names = presentNames(s)
-                  return (
-                    <div key={s.id}>
-                      {nodeShell(
-                        s.id,
-                        s.approved ? "bg-emerald-800" : "bg-slate-700",
-                        <Clapperboard className="h-4 w-4 text-white" />,
-                        `CLIP ${s.number}`,
-                        <>
-                          <p className="text-xs font-semibold text-slate-100 line-clamp-2">{s.slugline || s.title}</p>
-                          {s.summary && <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">{s.summary}</p>}
-                          {s.prompt && (
-                            <p className="text-[10px] text-slate-500 font-mono mt-1.5 line-clamp-2">{s.prompt}</p>
-                          )}
-                          <div className="flex items-center justify-between mt-2">
-                            <span className="flex items-center gap-1 text-[11px] text-slate-400">
-                              <Clock className="h-3 w-3" /> {s.durationSec || 6}s
-                              {names.length > 0 ? ` · ${names.length} pers.` : ""}
-                            </span>
-                            {s.approved ? (
-                              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-600/25 text-emerald-300 font-semibold">
-                                APROBADO
-                              </span>
-                            ) : (
-                              <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">
-                                PENDIENTE
-                              </span>
-                            )}
-                          </div>
-                        </>,
+            {viewTab === "tablero" ? (
+              <div className="flex-1 overflow-y-auto p-4">
+                <div className="grid md:grid-cols-2 gap-4 max-w-[1100px]">
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-3">
+                      Por aprobar ({pendingScenes.length})
+                    </h3>
+                    <div className="space-y-2">
+                      {pendingScenes.length === 0 && (
+                        <p className="text-xs text-slate-600">Nada pendiente: todos los planes están aprobados.</p>
                       )}
+                      {pendingScenes.map((s) => (
+                        <button
+                          key={s.id}
+                          onClick={() => {
+                            setSelection({ kind: "clip", id: s.id })
+                            setViewTab("canvas")
+                          }}
+                          className="w-full text-left bg-[#141519] border border-[#26272c] hover:border-slate-500 rounded-lg px-3 py-2.5 transition-colors"
+                        >
+                          <p className="text-sm font-medium text-white">
+                            <span className="font-mono text-sky-400 text-xs mr-2">CLIP {s.number}</span>
+                            {s.slugline || s.title}
+                          </p>
+                          {s.summary && <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">{s.summary}</p>}
+                        </button>
+                      ))}
                     </div>
-                  )
-                })}
-
-                {nodeShell(
-                  "motor",
-                  "bg-amber-700",
-                  <Lock className="h-4 w-4 text-white" />,
-                  "MOTOR",
-                  <p className="text-[11px] text-slate-300">
-                    Generación de video en espera: se conecta en su fase, solo para clips aprobados. Sin
-                    generación simulada.
-                  </p>,
-                  { noOutput: true },
-                )}
-
-                {scenes.length === 0 && (
-                  <div
-                    className="absolute text-[12px] text-slate-500 max-w-[300px] leading-relaxed"
-                    style={{ left: 380, top: 320 }}
-                  >
-                    Este proyecto no tiene clips: el flujo va directo de la Biblia al Motor. Sube el guion
-                    desde el nodo GUION o agrega un clip abajo. Si en la lista viste este mismo título con
-                    clips, abriste su copia vacía (el duplicado).
                   </div>
-                )}
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-emerald-400 mb-3">
+                      Aprobados ({approvedScenes.length})
+                    </h3>
+                    <div className="space-y-2">
+                      {approvedScenes.length === 0 && (
+                        <p className="text-xs text-slate-600">Aún no apruebas ningún plan en la compuerta.</p>
+                      )}
+                      {approvedScenes.map((s) => (
+                        <button
+                          key={s.id}
+                          onClick={() => {
+                            setSelection({ kind: "clip", id: s.id })
+                            setViewTab("canvas")
+                          }}
+                          className="w-full text-left bg-[#141519] border border-emerald-900/60 hover:border-emerald-600 rounded-lg px-3 py-2.5 transition-colors"
+                        >
+                          <p className="text-sm font-medium text-white">
+                            <span className="font-mono text-emerald-400 text-xs mr-2">CLIP {s.number}</span>
+                            {s.slugline || s.title}
+                          </p>
+                          {s.summary && <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">{s.summary}</p>}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-600 mt-4">
+                  Toca un clip para verlo en el Canvas y editar su plan en el inspector.
+                </p>
               </div>
-            </div>
+            ) : (
+              <div className="flex-1 relative mt-3 mx-3 mb-3 rounded-xl border border-[#26272c] overflow-hidden bg-[#101113]">
+                <section
+                  ref={canvasRef}
+                  className="absolute inset-0 overflow-hidden select-none cursor-grab active:cursor-grabbing"
+                  onPointerDown={startPan}
+                >
+                  <div
+                    className="absolute origin-top-left"
+                    style={{
+                      transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
+                      width: 5000,
+                      height: 4000,
+                      backgroundImage: "radial-gradient(circle, rgba(148,163,184,0.15) 1.2px, transparent 1.2px)",
+                      backgroundSize: "26px 26px",
+                    }}
+                  >
+                    <svg className="absolute inset-0 pointer-events-none" width={5000} height={4000}>
+                      {edges.map((e, i) =>
+                        e.kind === "ref" ? (
+                          <path key={i} d={wirePath(e.from, e.to)} fill="none" stroke="#8a8f98" strokeWidth={1.4} opacity={0.35} />
+                        ) : (
+                          <path key={i} d={wirePath(e.from, e.to)} fill="none" stroke="#9aa3ad" strokeWidth={1.8} opacity={0.6} />
+                        ),
+                      )}
+                    </svg>
 
-            <div className="absolute bottom-3 left-3 z-20 flex gap-2 bg-slate-900/85 border border-slate-700 rounded-lg p-2 backdrop-blur">
-              <input
-                value={newSceneTitle}
-                onChange={(e) => setNewSceneTitle(e.target.value)}
-                placeholder="Título del nuevo clip"
-                className="w-52 px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-md text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-600"
-              />
-              <button
-                onClick={handleAddScene}
-                disabled={!newSceneTitle.trim()}
-                className="flex items-center gap-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white text-sm rounded-md border border-slate-600 transition-colors"
-              >
-                <Plus className="h-4 w-4" /> Nodo clip
-              </button>
-            </div>
+                    {nodeShell(
+                      "guion",
+                      imgZone(
+                        <>
+                          <FileText className="h-8 w-8 text-sky-400/80" />
+                          <span className="absolute bottom-1.5 left-2 text-[10px] font-bold tracking-widest text-sky-300">
+                            GUION
+                          </span>
+                        </>,
+                      ),
+                      <>
+                        {logline ? (
+                          <p className="text-[11px] text-slate-300 italic line-clamp-2">{logline}</p>
+                        ) : (
+                          <p className="text-[11px] text-slate-500">Sin logline</p>
+                        )}
+                        <p className="text-[10px] text-slate-500 mt-1">
+                          {scriptText ? `${scriptText.length} caracteres cargados` : "Sin guion cargado"}
+                        </p>
+                      </>,
+                      { noInput: true },
+                    )}
+
+                    {nodeShell(
+                      "biblia",
+                      imgZone(
+                        <>
+                          <BookOpen className="h-8 w-8 text-purple-400/80" />
+                          <span className="absolute bottom-1.5 left-2 text-[10px] font-bold tracking-widest text-purple-300">
+                            BIBLIA
+                          </span>
+                        </>,
+                      ),
+                      <>
+                        <p className="text-[11px] text-slate-300">
+                          {characters.length} personajes · {locations.length} locaciones
+                        </p>
+                        <p className="text-[10px] text-slate-500 mt-1">
+                          Continuidad {continuityBible ? "definida" : "sin definir"}
+                        </p>
+                      </>,
+                    )}
+
+                    {characters.map((c) =>
+                      nodeShell(
+                        `char:${c.id}`,
+                        imgZone(
+                          c.image ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={c.image} alt={c.name} className="h-full w-full object-cover" />
+                          ) : (
+                            <>
+                              <span className="flex flex-col items-center text-slate-500">
+                                <User className="h-8 w-8" />
+                                <span className="text-[10px] mt-1">Sin referencia</span>
+                              </span>
+                              <span className="absolute bottom-1.5 left-2 text-[10px] font-bold tracking-widest text-slate-300">
+                                REFERENCIA
+                              </span>
+                            </>
+                          ),
+                        ),
+                        <>
+                          <p className="text-xs font-semibold text-slate-100 truncate">{c.name}</p>
+                          {c.role && <p className="text-[10px] text-sky-300 truncate">{c.role}</p>}
+                        </>,
+                      ),
+                    )}
+
+                    {scenes.map((s) => {
+                      const names = presentNames(s)
+                      return (
+                        <div key={s.id}>
+                          {nodeShell(
+                            s.id,
+                            imgZone(
+                              <>
+                                <Clapperboard className="h-8 w-8 text-slate-600" />
+                                <span className="absolute top-1.5 left-2 text-[10px] font-bold font-mono text-slate-300">
+                                  CLIP {s.number}
+                                </span>
+                                {s.approved && (
+                                  <span className="absolute top-1.5 right-2 text-[9px] px-1.5 py-0.5 rounded bg-emerald-600/30 text-emerald-300 font-bold">
+                                    APROBADO
+                                  </span>
+                                )}
+                                <span className="absolute bottom-1.5 left-2 right-2 text-[9px] text-slate-500 font-mono line-clamp-1">
+                                  {s.prompt || "Sin prompt"}
+                                </span>
+                              </>,
+                            ),
+                            <>
+                              <p className="text-[11px] font-medium text-slate-200 line-clamp-2">{s.slugline || s.title}</p>
+                              <p className="flex items-center gap-2 text-[10px] text-slate-500 mt-1">
+                                <span className="flex items-center gap-1">
+                                  <Clock className="h-3 w-3" /> {s.durationSec || 6}s
+                                </span>
+                                {names.length > 0 && (
+                                  <span className="flex items-center gap-1 truncate">
+                                    <Users className="h-3 w-3" /> {names.join(", ")}
+                                  </span>
+                                )}
+                              </p>
+                            </>,
+                          )}
+                        </div>
+                      )
+                    })}
+
+                    {nodeShell(
+                      "motor",
+                      imgZone(
+                        <>
+                          <Lock className="h-8 w-8 text-amber-400/80" />
+                          <span className="absolute bottom-1.5 left-2 text-[10px] font-bold tracking-widest text-amber-300">
+                            MOTOR
+                          </span>
+                        </>,
+                      ),
+                      <p className="text-[11px] text-slate-400">
+                        Generación en su fase: solo clips aprobados. Sin generación simulada.
+                      </p>,
+                      { noOutput: true },
+                    )}
+
+                    {scenes.length === 0 && (
+                      <div
+                        className="absolute text-[12px] text-slate-500 max-w-[320px] leading-relaxed"
+                        style={{ left: 300, top: 620 }}
+                      >
+                        Este proyecto no tiene clips: sube el guion desde el nodo GUION o agrega un clip con
+                        el botón de abajo. Si en la lista viste este mismo título con clips, abriste su copia
+                        vacía (el duplicado).
+                      </div>
+                    )}
+                  </div>
+                </section>
+
+                <div className="absolute bottom-3 left-3 z-20 flex gap-2 bg-[#17181c]/90 border border-[#33343a] rounded-lg p-2 backdrop-blur">
+                  <input
+                    value={newSceneTitle}
+                    onChange={(e) => setNewSceneTitle(e.target.value)}
+                    placeholder="Título del nuevo clip"
+                    className="w-48 px-3 py-1.5 bg-[#1d1e23] border border-[#33343a] rounded-md text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-600"
+                  />
+                  <button
+                    onClick={handleAddScene}
+                    disabled={!newSceneTitle.trim()}
+                    className="flex items-center gap-1 px-3 py-1.5 bg-[#1d1e23] hover:bg-[#26272c] disabled:opacity-50 text-white text-sm rounded-md border border-[#3a3b41] transition-colors"
+                  >
+                    <Plus className="h-4 w-4" /> Nodo clip
+                  </button>
+                </div>
+
+                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 hidden md:flex items-center gap-2">
+                  <button
+                    onClick={() => router.push(`/projects/${projectId}/script`)}
+                    className="px-4 py-2 bg-[#17181c]/90 border border-[#33343a] hover:border-slate-500 rounded-full text-sm text-slate-200 backdrop-blur transition-colors"
+                  >
+                    Preparar todo el guion
+                  </button>
+                  <button
+                    disabled
+                    title="Se activa en la fase del motor"
+                    className="flex items-center gap-1.5 px-4 py-2 bg-[#17181c]/70 border border-[#26272c] rounded-full text-sm text-slate-500 cursor-not-allowed"
+                  >
+                    <Lock className="h-3.5 w-3.5" /> Producir el alcance
+                  </button>
+                  <button
+                    disabled
+                    title="Se activa en la fase del motor"
+                    className="flex items-center gap-1.5 px-4 py-2 bg-[#17181c]/70 border border-[#26272c] rounded-full text-sm text-slate-500 cursor-not-allowed"
+                  >
+                    <Lock className="h-3.5 w-3.5" /> Montar lo producido
+                  </button>
+                </div>
+
+                <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1 bg-[#17181c]/90 border border-[#33343a] rounded-lg p-1 backdrop-blur">
+                  <button
+                    onClick={() => setScale((s) => Math.max(0.15, +(s - 0.1).toFixed(2)))}
+                    className="px-2.5 py-1.5 text-slate-300 hover:text-white hover:bg-[#26272c] rounded"
+                    aria-label="Alejar"
+                  >
+                    <Minus className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => setScale((s) => Math.min(1.8, +(s + 0.1).toFixed(2)))}
+                    className="px-2.5 py-1.5 text-slate-300 hover:text-white hover:bg-[#26272c] rounded"
+                    aria-label="Acercar"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={fitView}
+                    className="px-3 py-1.5 text-sm text-slate-200 hover:bg-[#26272c] rounded"
+                  >
+                    Encajar
+                  </button>
+                  <span className="px-2 text-[11px] text-slate-400">{Math.round(scale * 100)}%</span>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* INSPECTOR DEL NODO */}
-          <aside className="xl:w-[400px] shrink-0 xl:overflow-y-auto border-t xl:border-t-0 xl:border-l border-slate-800 p-4 bg-slate-950 order-3">
+          <aside className="xl:w-[380px] shrink-0 xl:overflow-y-auto border-t xl:border-t-0 xl:border-l border-[#26272c] p-4 bg-[#101113] order-3">
             {selection.kind === "guion" ? (
               <div className="space-y-4">
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
-                  <FileText className="h-4 w-4 text-cyan-400" /> Inspector · Guion
+                  <FileText className="h-4 w-4 text-sky-400" /> Inspector · Guion
                 </h3>
-                <div className={`${nodeCls} p-4 space-y-3`}>
+                <div className={`${cardCls} p-4 space-y-3`}>
                   <div>
                     <label className={labelCls}>Título</label>
                     <p className="text-sm text-white">{projectTitle}</p>
@@ -909,7 +1179,7 @@ export default function ProjectStudioPanel() {
                   <div>
                     <label className={labelCls}>Guion cargado</label>
                     {scriptText ? (
-                      <pre className="text-[11px] leading-relaxed text-slate-400 whitespace-pre-wrap font-mono bg-slate-950/70 border border-slate-800 rounded-lg p-3 max-h-80 overflow-y-auto">
+                      <pre className="text-[11px] leading-relaxed text-slate-400 whitespace-pre-wrap font-mono bg-black/40 border border-[#26272c] rounded-lg p-3 max-h-80 overflow-y-auto">
                         {scriptText.slice(0, 3000)}
                       </pre>
                     ) : (
@@ -918,7 +1188,7 @@ export default function ProjectStudioPanel() {
                   </div>
                   <button
                     onClick={() => router.push(`/projects/${projectId}/script`)}
-                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium rounded-lg transition-colors"
+                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium rounded-full transition-colors"
                   >
                     <Sparkles className="h-4 w-4" /> Generar desde guion
                   </button>
@@ -929,7 +1199,7 @@ export default function ProjectStudioPanel() {
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
                   <BookOpen className="h-4 w-4 text-purple-400" /> Inspector · Biblia
                 </h3>
-                <div className={`${nodeCls} p-4 space-y-4`}>
+                <div className={`${cardCls} p-4 space-y-4`}>
                   <div>
                     <label className={labelCls}>Biblia de continuidad</label>
                     <textarea
@@ -949,9 +1219,9 @@ export default function ProjectStudioPanel() {
                     ) : (
                       <ul className="space-y-3">
                         {characters.map((c) => (
-                          <li key={c.id} className="border-b border-slate-800/70 pb-3 last:border-0 last:pb-0">
+                          <li key={c.id} className="border-b border-[#26272c] pb-3 last:border-0 last:pb-0">
                             <p className="text-sm font-medium text-white">{c.name}</p>
-                            {c.role && <p className="text-xs text-cyan-300">{c.role}</p>}
+                            {c.role && <p className="text-xs text-sky-300">{c.role}</p>}
                             {c.appearance && <p className="text-xs text-slate-400 mt-1">{c.appearance}</p>}
                             {c.wardrobe && <p className="text-xs text-slate-500 mt-0.5">Vestuario: {c.wardrobe}</p>}
                             {c.voice_type && <p className="text-xs text-slate-500 mt-0.5">Voz: {c.voice_type}</p>}
@@ -969,7 +1239,7 @@ export default function ProjectStudioPanel() {
                     ) : (
                       <ul className="space-y-3">
                         {locations.map((l, i) => (
-                          <li key={`${l.name}-${i}`} className="border-b border-slate-800/70 pb-3 last:border-0 last:pb-0">
+                          <li key={`${l.name}-${i}`} className="border-b border-[#26272c] pb-3 last:border-0 last:pb-0">
                             <p className="text-sm font-medium text-white">
                               {l.name}
                               {l.time_of_day ? <span className="text-slate-400 font-normal"> · {l.time_of_day}</span> : null}
@@ -983,24 +1253,80 @@ export default function ProjectStudioPanel() {
                   </div>
                   <button
                     onClick={handleSave}
-                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium rounded-lg transition-colors"
+                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium rounded-full transition-colors"
                   >
                     <Save className="h-4 w-4" /> Guardar biblia
                   </button>
                 </div>
               </div>
+            ) : selection.kind === "character" ? (
+              <div className="space-y-4">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+                  <User className="h-4 w-4 text-slate-300" /> Inspector · Referencia
+                </h3>
+                {!selectedCharacter ? (
+                  <div className={`${cardCls} p-6 text-center text-sm text-slate-400`}>
+                    Este personaje ya no está en la biblia.
+                  </div>
+                ) : (
+                  <div className={`${cardCls} p-4 space-y-3`}>
+                    {selectedCharacter.image ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={selectedCharacter.image}
+                        alt={selectedCharacter.name}
+                        className="w-full h-44 object-cover rounded-lg"
+                      />
+                    ) : (
+                      <div className="w-full h-44 rounded-lg bg-black/60 flex flex-col items-center justify-center text-slate-500 gap-2">
+                        <ImageIcon className="h-8 w-8" />
+                        <p className="text-xs">Sin foto de referencia en la biblia</p>
+                      </div>
+                    )}
+                    <p className="text-base font-semibold text-white">{selectedCharacter.name}</p>
+                    {selectedCharacter.role && <p className="text-sm text-sky-300">{selectedCharacter.role}</p>}
+                    {selectedCharacter.appearance && (
+                      <div>
+                        <label className={labelCls}>Apariencia</label>
+                        <p className="text-sm text-slate-300">{selectedCharacter.appearance}</p>
+                      </div>
+                    )}
+                    {selectedCharacter.wardrobe && (
+                      <div>
+                        <label className={labelCls}>Vestuario</label>
+                        <p className="text-sm text-slate-300">{selectedCharacter.wardrobe}</p>
+                      </div>
+                    )}
+                    {selectedCharacter.voice_type && (
+                      <div>
+                        <label className={labelCls}>Voz</label>
+                        <p className="text-sm text-slate-300">{selectedCharacter.voice_type}</p>
+                      </div>
+                    )}
+                    {selectedCharacter.prompt && (
+                      <div>
+                        <label className={labelCls}>Prompt de referencia</label>
+                        <p className="text-xs text-slate-400 font-mono">{selectedCharacter.prompt}</p>
+                      </div>
+                    )}
+                    <p className="text-[11px] text-slate-600">
+                      Esta referencia alimenta por cable a los clips donde el personaje aparece.
+                    </p>
+                  </div>
+                )}
+              </div>
             ) : (
               <>
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-white mb-3">
-                  <Camera className="h-4 w-4 text-cyan-400" /> Inspector del clip
+                  <Camera className="h-4 w-4 text-sky-400" /> Inspector del clip
                 </h3>
                 {!selected ? (
-                  <div className={`${nodeCls} p-6 text-center text-sm text-slate-400`}>
+                  <div className={`${cardCls} p-6 text-center text-sm text-slate-400`}>
                     Selecciona un nodo del lienzo para ver y editar su producción.
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    <div className={`${nodeCls} border-t-4 ${selected.approved ? "border-t-emerald-500" : "border-t-amber-500"} p-4`}>
+                    <div className={`${cardCls} border-t-4 ${selected.approved ? "border-t-emerald-500" : "border-t-amber-500"} p-4`}>
                       <p className="flex items-center gap-2 text-sm font-semibold text-white mb-1">
                         <ShieldCheck className="h-4 w-4 text-emerald-400" /> Compuerta de autorización
                       </p>
@@ -1023,24 +1349,24 @@ export default function ProjectStudioPanel() {
                       ) : (
                         <button
                           onClick={() => updateScene(selected.id, { approved: true })}
-                          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium rounded-lg transition-colors"
+                          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium rounded-full transition-colors"
                         >
                           Aprobar plan de este clip
                         </button>
                       )}
                     </div>
 
-                    <div className={`${nodeCls} p-4 space-y-4`}>
+                    <div className={`${cardCls} p-4 space-y-4`}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-white truncate">
                             Clip #{selected.number} — {selected.title}
                           </p>
-                          {selected.slugline && <p className="text-xs text-cyan-300 truncate">{selected.slugline}</p>}
+                          {selected.slugline && <p className="text-xs text-sky-300 truncate">{selected.slugline}</p>}
                         </div>
                         <button
                           onClick={() => handleDeleteScene(selected.id)}
-                          className="p-2 text-slate-500 hover:text-red-400 hover:bg-slate-800 rounded-lg transition-colors"
+                          className="p-2 text-slate-500 hover:text-red-400 hover:bg-[#1d1e23] rounded-lg transition-colors"
                           aria-label="Eliminar clip"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -1049,7 +1375,7 @@ export default function ProjectStudioPanel() {
 
                       <div>
                         <label className={labelCls}>Guion de producción</label>
-                        <pre className="text-[11px] leading-relaxed text-slate-300 whitespace-pre-wrap font-mono bg-slate-950/70 border border-slate-800 rounded-lg p-3 max-h-72 overflow-y-auto">
+                        <pre className="text-[11px] leading-relaxed text-slate-300 whitespace-pre-wrap font-mono bg-black/40 border border-[#26272c] rounded-lg p-3 max-h-72 overflow-y-auto">
                           {buildProductionScript(selected)}
                         </pre>
                       </div>
@@ -1152,7 +1478,7 @@ export default function ProjectStudioPanel() {
 
                       <button
                         onClick={handleSave}
-                        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium rounded-lg transition-colors"
+                        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium rounded-full transition-colors"
                       >
                         <Save className="h-4 w-4" /> Guardar cambios del proyecto
                       </button>
