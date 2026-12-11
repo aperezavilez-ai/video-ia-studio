@@ -28,127 +28,27 @@ SKILLS DE GUION Y SONIDO:
 - La intención verbal manda sobre el texto del diálogo: tono, pausa y subtexto antes que palabras exactas.
 
 HERRAMIENTAS (cómo trabajar):
-- Tienes herramientas para EJECUTAR cambios reales en el proyecto: aprobar o desaprobar clips, editar sus planes, crear y editar personajes, agregar clips y actualizar la biblia.
-- Cuando el autor pida un cambio concreto, ejecútalo con la herramienta en el mismo turno; no describas que lo harías: hazlo y confirma en una frase que quedó aplicado.
-- Si el pedido es ambiguo (no se sabe qué clip o qué valor), pregunta antes de usar herramientas.
+- Puedes EJECUTAR cambios reales en el proyecto: aprobar o desaprobar clips, editar sus planes, crear y editar personajes, agregar clips y actualizar la biblia.
+- Cuando el autor pida un cambio concreto, ejecútalo en el mismo turno; no describas que lo harías: hazlo y confirma en una frase que quedó aplicado.
+- Si el pedido es ambiguo (no se sabe qué clip o qué valor), pregunta antes de ejecutar.
 - Nunca apruebes un clip por iniciativa propia: la aprobación la decide el autor.
 - No prometas generar video todavía: el motor llega en una fase posterior. Si te piden generar, deja el plan aprobado y listo para esa fase.
-- No inventes clips ni personajes fuera de las herramientas; todo cambio real pasa por una herramienta.`
+- No inventes clips ni personajes fuera de este mecanismo; todo cambio real va en el bloque de acciones.
 
-export const DIRECTOR_TOOLS = [
-  {
-    type: "function",
-    function: {
-      name: "aprobar_clip",
-      description: "Aprueba el plan de un clip (pasa la compuerta de autorizacion). Solo cuando el autor lo pide.",
-      parameters: {
-        type: "object",
-        properties: { numero: { type: "integer", description: "Numero del clip" } },
-        required: ["numero"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "quitar_aprobacion",
-      description: "Quita la aprobacion del plan de un clip.",
-      parameters: {
-        type: "object",
-        properties: { numero: { type: "integer", description: "Numero del clip" } },
-        required: ["numero"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "editar_clip",
-      description: "Edita campos del plan de un clip. Solo envia los campos que cambian.",
-      parameters: {
-        type: "object",
-        properties: {
-          numero: { type: "integer", description: "Numero del clip" },
-          prompt: { type: "string", description: "Nuevo prompt de generacion" },
-          resumen: { type: "string", description: "Nuevo resumen del clip" },
-          plano: { type: "string", description: "Tipo de plano (general, medio, primer plano...)" },
-          movimiento: { type: "string", description: "Movimiento de camara (fijo, dolly, travelling...)" },
-          duracion_seg: { type: "number", description: "Duracion en segundos (2 a 30)" },
-          mood: { type: "string", description: "Mood del clip" },
-          intencion_visual: { type: "string" },
-          intencion_verbal: { type: "string" },
-          continuidad_vestuario: { type: "string" },
-          continuidad_entra: { type: "string" },
-          continuidad_sale: { type: "string" },
-        },
-        required: ["numero"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "crear_personaje",
-      description: "Crea un personaje en la biblia del proyecto.",
-      parameters: {
-        type: "object",
-        properties: {
-          nombre: { type: "string" },
-          rol: { type: "string", description: "Protagonista, antagonista, secundario..." },
-          apariencia: { type: "string", description: "Descripcion fisica para continuidad visual" },
-          vestuario: { type: "string", description: "Vestuario base del personaje" },
-        },
-        required: ["nombre"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "editar_personaje",
-      description: "Edita un personaje existente de la biblia (se busca por nombre).",
-      parameters: {
-        type: "object",
-        properties: {
-          nombre: { type: "string", description: "Nombre actual del personaje" },
-          rol: { type: "string" },
-          apariencia: { type: "string" },
-          vestuario: { type: "string" },
-          prompt: { type: "string", description: "Prompt visual del personaje" },
-        },
-        required: ["nombre"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "agregar_clip",
-      description: "Agrega un clip nuevo al final del proyecto.",
-      parameters: {
-        type: "object",
-        properties: {
-          titulo: { type: "string" },
-          resumen: { type: "string" },
-          duracion_seg: { type: "number" },
-        },
-        required: ["titulo"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "actualizar_biblia",
-      description: "Reemplaza el texto de la biblia de continuidad del proyecto.",
-      parameters: {
-        type: "object",
-        properties: { texto: { type: "string" } },
-        required: ["texto"],
-      },
-    },
-  },
-] as const
+PROTOCOLO DE ACCIONES (obligatorio para ejecutar):
+Cuando ejecutes cambios, CIERRA tu respuesta con un bloque así, con un arreglo JSON válido:
+\`\`\`acciones
+[{"tipo":"aprobar_clip","numero":1}]
+\`\`\`
+Tipos y campos exactos:
+- {"tipo":"aprobar_clip","numero":N}
+- {"tipo":"quitar_aprobacion","numero":N}
+- {"tipo":"editar_clip","numero":N,"cambios":{"prompt":"...","resumen":"...","plano":"...","movimiento":"...","duracion_seg":8,"mood":"...","intencion_visual":"...","intencion_verbal":"...","continuidad_vestuario":"...","continuidad_entra":"...","continuidad_sale":"..."}} (solo los campos que cambian)
+- {"tipo":"crear_personaje","nombre":"...","rol":"...","apariencia":"...","vestuario":"..."}
+- {"tipo":"editar_personaje","nombre":"...","cambios":{"rol":"...","apariencia":"...","vestuario":"...","prompt":"..."}}
+- {"tipo":"agregar_clip","titulo":"...","resumen":"...","duracion_seg":6}
+- {"tipo":"actualizar_biblia","texto":"..."}
+En editar_clip los cambios van DENTRO de "cambios"; en editar_personaje igual. Si no ejecutas ningún cambio, no incluyas el bloque. El bloque no se le muestra al autor: es tu orden de ejecución.`
 
 export type DirectorAction =
   | { type: "aprobar_clip"; numero: number }

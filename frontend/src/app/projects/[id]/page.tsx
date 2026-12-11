@@ -583,6 +583,11 @@ export default function ProjectStudioPanel() {
     return { patch, resumen: applied.join(". ") }
   }
 
+  const clearChat = () => {
+    setChatMessages([])
+    writeRecord({ director_chat: [] })
+  }
+
   const sendChat = async () => {
     const text = chatInput.trim()
     if (!text || chatBusy) return
@@ -945,6 +950,15 @@ export default function ProjectStudioPanel() {
               <span className="text-[10px] font-semibold uppercase tracking-[0.12em] px-2 py-0.5 rounded-full bg-sky-500/10 border border-sky-400/25 text-sky-300">
                 Director
               </span>
+              <div className="flex-1" />
+              <button
+                onClick={clearChat}
+                title="Limpiar el chat"
+                aria-label="Limpiar el chat"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-red-300 hover:bg-red-950/40 border border-transparent hover:border-red-900/50 transition-colors"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
             </div>
             <div ref={chatBoxRef} className="flex-1 overflow-y-auto px-3 py-3 space-y-4 min-h-0">
               {chatMessages.length === 0 ? (

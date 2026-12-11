@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import {
   DIRECTOR_SYSTEM_PROMPT,
-  DIRECTOR_TOOLS,
   summarizeAction,
   type DirectorAction,
 } from "@/lib/director-skills"
@@ -26,9 +25,8 @@ async function callMeai(
   apiKey: string,
   model: string,
   messages: unknown[],
-  withTools: boolean,
   maxTokens = 1800,
-  timeoutMs = 40_000,
+  timeoutMs = 35_000,
 ): Promise<any> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -40,13 +38,7 @@ async function callMeai(
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify({
-        model,
-        temperature: 0.4,
-        max_tokens: maxTokens,
-        messages,
-        ...(withTools ? { tools: DIRECTOR_TOOLS, tool_choice: "auto" } : {}),
-      }),
+      body: JSON.stringify({ model, temperature: 0.4, max_tokens: maxTokens, messages }),
     })
     const detail = await response.text()
     if (!response.ok) throw new Error(`ME AI respondio ${response.status}: ${detail.slice(0, 200)}`)
@@ -62,7 +54,8 @@ const str = (v: unknown, max = 2000): string | undefined => {
   return t ? t.slice(0, max) : undefined
 }
 
-function validateToolCall(name: string, args: any, project: any): DirectorAction | null {
+// Valida una accion del protocolo contra el estado real del proyecto.
+function validateAction(tipo: string, args: any, project: any): DirectorAction | null {
   const clipNumbers = new Set<number>(
     (Array.isArray(project?.clips) ? project.clips : []).map((c: any) => Number(c.number)),
   )
@@ -72,13 +65,14 @@ function validateToolCall(name: string, args: any, project: any): DirectorAction
     ),
   )
   const numero = Number(args?.numero)
-  switch (name) {
+  switch (tipo) {
     case "aprobar_clip":
       return clipNumbers.has(numero) ? { type: "aprobar_clip", numero } : null
     case "quitar_aprobacion":
       return clipNumbers.has(numero) ? { type: "quitar_aprobacion", numero } : null
     case "editar_clip": {
       if (!clipNumbers.has(numero)) return null
+      const src = args?.cambios && typeof args.cambios === "object" ? args.cambios : args
       const cambios: Record<string, unknown> = {}
       const map: Record<string, string> = {
         prompt: "prompt",
@@ -93,10 +87,10 @@ function validateToolCall(name: string, args: any, project: any): DirectorAction
         continuidad_sale: "continuity_out",
       }
       for (const [from, to] of Object.entries(map)) {
-        const v = str(args?.[from])
+        const v = str(src?.[from])
         if (v !== undefined) cambios[to] = v
       }
-      const dur = Number(args?.duracion_seg)
+      const dur = Number(src?.duracion_seg)
       if (Number.isFinite(dur) && dur >= 2 && dur <= 30) cambios.durationSec = Math.round(dur)
       return Object.keys(cambios).length ? { type: "editar_clip", numero, cambios } : null
     }
@@ -116,6 +110,7 @@ function validateToolCall(name: string, args: any, project: any): DirectorAction
     case "editar_personaje": {
       const nombre = str(args?.nombre, 120)
       if (!nombre || !charNames.has(nombre.toLowerCase())) return null
+      const src = args?.cambios && typeof args.cambios === "object" ? args.cambios : args
       const cambios: Record<string, unknown> = {}
       const map: Record<string, string> = {
         rol: "role",
@@ -124,7 +119,7 @@ function validateToolCall(name: string, args: any, project: any): DirectorAction
         prompt: "prompt",
       }
       for (const [from, to] of Object.entries(map)) {
-        const v = str(args?.[from])
+        const v = str(src?.[from])
         if (v !== undefined) cambios[to] = v
       }
       return Object.keys(cambios).length ? { type: "editar_personaje", nombre, cambios } : null
@@ -149,6 +144,29 @@ function validateToolCall(name: string, args: any, project: any): DirectorAction
     default:
       return null
   }
+}
+
+// Extrae el bloque ```acciones [...]``` de la respuesta y lo separa del texto.
+function extractActions(content: string, project: any): { text: string; actions: DirectorAction[] } {
+  const actions: DirectorAction[] = []
+  const text = content
+    .replace(/```(?:acciones|json)\s*([\s\S]*?)```/gi, (_m, block: string) => {
+      try {
+        const parsed = JSON.parse(block.trim())
+        const list = Array.isArray(parsed) ? parsed : [parsed]
+        for (const item of list) {
+          if (item && typeof item === "object") {
+            const a = validateAction(String(item.tipo || ""), item, project)
+            if (a) actions.push(a)
+          }
+        }
+      } catch {
+        // Bloque ilegible: se ignora y la respuesta vale como conversacion.
+      }
+      return ""
+    })
+    .trim()
+  return { text, actions: actions.slice(0, 8) }
 }
 
 export async function POST(req: NextRequest) {
@@ -184,87 +202,66 @@ export async function POST(req: NextRequest) {
 
     let payload: any
     try {
-      payload = await callMeai(baseUrl, apiKey, model, convo, true)
-    } catch {
-      // El modelo no acepto herramientas: se conversa como antes, sin ejecutar.
-      let secondError = ""
-      payload = await callMeai(baseUrl, apiKey, model, convo, false, 1500, 40_000).catch((e) => {
-        secondError = e instanceof Error ? e.message : "error de red"
-        return null
-      })
-      if (!payload) {
+      payload = await callMeai(baseUrl, apiKey, model, convo)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "error de red"
+      return NextResponse.json(
+        {
+          ok: false,
+          detail: msg.includes("abort")
+            ? "ME AI tardo mas de 35 s en responder."
+            : `ME AI no respondio: ${msg}`,
+        },
+        { status: 502 },
+      )
+    }
+
+    let message = payload?.choices?.[0]?.message || {}
+    let content = typeof message.content === "string" ? message.content : ""
+
+    // Respuesta vacia (el modelo se quedo en su razonamiento interno):
+    // un reintento corto pidiendo la respuesta final, con diagnostico si repite.
+    if (!content.trim()) {
+      const finish = payload?.choices?.[0]?.finish_reason || "?"
+      const reasoningLen = typeof message.reasoning_content === "string" ? message.reasoning_content.length : 0
+      try {
+        const retry = await callMeai(
+          baseUrl,
+          apiKey,
+          model,
+          [
+            ...convo,
+            {
+              role: "system",
+              content:
+                "Tu respuesta anterior llego vacia. Entrega AHORA tu respuesta final en espanol, breve, y el bloque de acciones si ejecutas cambios.",
+            },
+          ],
+          1500,
+          20_000,
+        )
+        message = retry?.choices?.[0]?.message || {}
+        content = typeof message.content === "string" ? message.content : ""
+      } catch {
+        // Se responde con el diagnostico del primer intento.
+      }
+      if (!content.trim()) {
         return NextResponse.json(
           {
             ok: false,
-            detail:
-              secondError === "AbortError" || secondError.includes("abort")
-                ? "ME AI tardo mas de 25 s en responder."
-                : `ME AI no respondio: ${secondError}`,
+            detail: `ME AI devolvio una respuesta vacia (finish_reason: ${finish}, razonamiento interno: ${reasoningLen} caracteres). Es el proveedor, no tu mensaje: intenta de nuevo en un momento.`,
           },
           { status: 502 },
         )
       }
-      const reply = payload?.choices?.[0]?.message?.content
-      if (!reply) {
-        return NextResponse.json({ ok: false, detail: "El Director no devolvió texto." }, { status: 502 })
-      }
-      return NextResponse.json({ ok: true, reply: String(reply), actions: [] })
     }
 
-    const first = payload?.choices?.[0]?.message
-    const toolCalls: any[] = Array.isArray(first?.tool_calls) ? first.tool_calls : []
-
-    if (!toolCalls.length) {
-      const reply = first?.content
-      if (!reply) {
-        return NextResponse.json({ ok: false, detail: "El Director no devolvió texto." }, { status: 502 })
-      }
-      return NextResponse.json({ ok: true, reply: String(reply), actions: [] })
-    }
-
-    const actions: DirectorAction[] = []
-    const toolResults: any[] = []
-    for (const call of toolCalls.slice(0, 8)) {
-      let args: any = {}
-      try {
-        args = JSON.parse(call?.function?.arguments || "{}")
-      } catch {
-        args = {}
-      }
-      const action = validateToolCall(String(call?.function?.name || ""), args, project)
-      if (action) {
-        actions.push(action)
-        toolResults.push({
-          role: "tool",
-          tool_call_id: call.id,
-          content: `Acción registrada y aplicada en el panel del autor: ${summarizeAction(action)}.`,
-        })
-      } else {
-        toolResults.push({
-          role: "tool",
-          tool_call_id: call.id,
-          content: "Acción rechazada: datos inválidos o el clip/personaje no existe en el proyecto.",
-        })
-      }
-    }
-
-    if (!actions.length) {
-      const reply = first?.content || "No pude aplicar ese cambio: revisa el número de clip o el nombre del personaje."
-      return NextResponse.json({ ok: true, reply: String(reply), actions: [] })
-    }
-
-    // Segunda llamada: el Director confirma en palabras lo que ya ejecutó.
-    let reply = ""
-    try {
-      const second = await callMeai(baseUrl, apiKey, model, [...convo, first, ...toolResults], false, 700, 12_000)
-      reply = String(second?.choices?.[0]?.message?.content || "")
-    } catch {
-      reply = ""
-    }
-    if (!reply.trim()) {
-      reply = "Listo. " + actions.map((a) => summarizeAction(a)).join(". ") + "."
-    }
-
+    const { text, actions } = extractActions(content, project)
+    const reply =
+      text ||
+      (actions.length
+        ? "Listo. " + actions.map((a) => summarizeAction(a)).join(". ") + "."
+        : "Listo.")
     return NextResponse.json({
       ok: true,
       reply,
