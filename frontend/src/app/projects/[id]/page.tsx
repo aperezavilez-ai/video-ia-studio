@@ -437,7 +437,7 @@ export default function ProjectStudioPanel() {
               role: "system",
               content:
                 "El Director no respondió en este momento (" +
-                (data?.detail || "sin conexión con el gateway") +
+                (data?.detail || "sin conexión con ME AI") +
                 "). Tu mensaje quedó guardado en el historial del proyecto.",
             }
       const final = [...withUser, reply]
@@ -449,7 +449,7 @@ export default function ProjectStudioPanel() {
         {
           role: "system",
           content:
-            "El Director no respondió en este momento (sin conexión). Tu mensaje quedó guardado en el historial del proyecto.",
+            "El Director no respondió en este momento (sin conexión con ME AI). Tu mensaje quedó guardado en el historial del proyecto.",
         },
       ]
       setChatMessages(final)

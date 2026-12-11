@@ -16,16 +16,12 @@ function jsonError(detail: string, status = 500) {
   return NextResponse.json({ ok: false, detail }, { status })
 }
 
-function gatewayConfig() {
-  const baseUrl = (
-    process.env.GAFCORE_GATEWAY_URL || "https://gafcore-gateway.vercel.app/api/openai/v1"
-  ).replace(/\/$/, "")
-  const apiKey = process.env.GAFCORE_API_KEY || ""
+function meaiConfig() {
+  const baseUrl = (process.env.MEAI_BASE_URL || "https://api.meai.cloud/v1").replace(/\/$/, "")
+  const apiKey = process.env.MEAI_API_KEY || ""
   // Modelo rápido para no exceder timeout de Vercel (60s)
   const model =
-    process.env.GAFCORE_ANALYZE_MODEL ||
-    process.env.GAFCORE_DEFAULT_MODEL ||
-    "apicredits/gemini-2.5-flash"
+    process.env.MEAI_ANALYZE_MODEL || process.env.MEAI_MODEL || "deepseek-v4-pro"
   return { baseUrl, apiKey, model }
 }
 
@@ -68,8 +64,8 @@ function mergeEnrichment(base: ScriptAnalysisResult, enriched: ScriptAnalysisRes
   }
 }
 
-async function enrichWithGafcore(base: ScriptAnalysisResult): Promise<ScriptAnalysisResult> {
-  const { baseUrl, apiKey, model } = gatewayConfig()
+async function enrichWithMeai(base: ScriptAnalysisResult): Promise<ScriptAnalysisResult> {
+  const { baseUrl, apiKey, model } = meaiConfig()
   if (!apiKey) return base
 
   const compactClips = base.clips.slice(0, 16).map((c) => ({
@@ -92,7 +88,6 @@ async function enrichWithGafcore(base: ScriptAnalysisResult): Promise<ScriptAnal
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
-        "x-project-key": apiKey,
       },
       body: JSON.stringify({
         model,
@@ -172,7 +167,7 @@ export async function POST(req: NextRequest) {
     }
 
     // 2) Enriquecimiento IA rápido (si falla/timeout, se usan los clips heurísticos)
-    const analysis = await enrichWithGafcore(heuristic)
+    const analysis = await enrichWithMeai(heuristic)
 
     return NextResponse.json({
       ok: true,

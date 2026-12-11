@@ -6,15 +6,10 @@ export const maxDuration = 60
 
 type ChatMessage = { role: string; content: string }
 
-function gatewayConfig() {
-  const baseUrl = (
-    process.env.GAFCORE_GATEWAY_URL || "https://gafcore-gateway.vercel.app/api/openai/v1"
-  ).replace(/\/$/, "")
-  const apiKey = process.env.GAFCORE_API_KEY || ""
-  const model =
-    process.env.GAFCORE_CHAT_MODEL ||
-    process.env.GAFCORE_DEFAULT_MODEL ||
-    "apicredits/gemini-2.5-flash"
+function meaiConfig() {
+  const baseUrl = (process.env.MEAI_BASE_URL || "https://api.meai.cloud/v1").replace(/\/$/, "")
+  const apiKey = process.env.MEAI_API_KEY || ""
+  const model = process.env.MEAI_CHAT_MODEL || process.env.MEAI_MODEL || "deepseek-v4-pro"
   return { baseUrl, apiKey, model }
 }
 
@@ -33,11 +28,11 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
     const messages: ChatMessage[] = Array.isArray(body?.messages) ? body.messages : []
     const project = body?.project || {}
-    const { baseUrl, apiKey, model } = gatewayConfig()
+    const { baseUrl, apiKey, model } = meaiConfig()
 
     if (!apiKey) {
       return NextResponse.json(
-        { ok: false, detail: "El gateway del Director no está configurado (falta la llave)." },
+        { ok: false, detail: "ME AI no está configurado en el servidor (falta la variable MEAI_API_KEY)." },
         { status: 503 },
       )
     }
@@ -68,7 +63,6 @@ export async function POST(req: NextRequest) {
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${apiKey}`,
-          "x-project-key": apiKey,
         },
         body: JSON.stringify({
           model,
@@ -80,7 +74,7 @@ export async function POST(req: NextRequest) {
       const detail = await response.text()
       if (!response.ok) {
         return NextResponse.json(
-          { ok: false, detail: `El gateway respondió ${response.status}.` },
+          { ok: false, detail: `ME AI respondió ${response.status}.` },
           { status: 502 },
         )
       }
@@ -92,7 +86,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, reply: String(reply) })
     } catch {
       return NextResponse.json(
-        { ok: false, detail: "El Director no respondió a tiempo (timeout del gateway)." },
+        { ok: false, detail: "El Director no respondió a tiempo (timeout de ME AI)." },
         { status: 502 },
       )
     } finally {
