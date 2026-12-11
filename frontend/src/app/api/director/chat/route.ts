@@ -27,9 +27,11 @@ async function callMeai(
   model: string,
   messages: unknown[],
   withTools: boolean,
+  maxTokens = 1800,
+  timeoutMs = 40_000,
 ): Promise<any> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 22_000)
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     const response = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
@@ -41,6 +43,7 @@ async function callMeai(
       body: JSON.stringify({
         model,
         temperature: 0.4,
+        max_tokens: maxTokens,
         messages,
         ...(withTools ? { tools: DIRECTOR_TOOLS, tool_choice: "auto" } : {}),
       }),
@@ -185,7 +188,7 @@ export async function POST(req: NextRequest) {
     } catch {
       // El modelo no acepto herramientas: se conversa como antes, sin ejecutar.
       let secondError = ""
-      payload = await callMeai(baseUrl, apiKey, model, convo, false).catch((e) => {
+      payload = await callMeai(baseUrl, apiKey, model, convo, false, 1500, 40_000).catch((e) => {
         secondError = e instanceof Error ? e.message : "error de red"
         return null
       })
@@ -253,13 +256,7 @@ export async function POST(req: NextRequest) {
     // Segunda llamada: el Director confirma en palabras lo que ya ejecutó.
     let reply = ""
     try {
-      const second = await callMeai(
-        baseUrl,
-        apiKey,
-        model,
-        [...convo, first, ...toolResults],
-        false,
-      )
+      const second = await callMeai(baseUrl, apiKey, model, [...convo, first, ...toolResults], false, 700, 12_000)
       reply = String(second?.choices?.[0]?.message?.content || "")
     } catch {
       reply = ""
