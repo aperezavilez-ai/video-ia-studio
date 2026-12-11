@@ -690,17 +690,17 @@ export default function ProjectStudioPanel() {
         ref={(el) => {
           nodeRefs.current[id] = el
         }}
-        className={`absolute rounded-md bg-[#17181c] border shadow-xl shadow-black/50 overflow-visible ${
-          sel ? "border-sky-400 ring-2 ring-sky-500/50" : "border-[#33343a]"
+        className={`absolute rounded-xl bg-gradient-to-b from-[#1e2027] to-[#121317] border shadow-[0_18px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.05] overflow-visible ${
+          sel ? "border-sky-400/80 ring-2 ring-sky-400/40" : "border-white/10"
         }`}
         style={{ left: p.x, top: p.y, width: NODE_W }}
         onPointerDown={() => selectNode(id)}
       >
         {!opts?.noInput && (
-          <span className="absolute left-1/2 -translate-x-1/2 -top-[6px] h-3 w-3 rounded-full bg-slate-200 border-2 border-slate-500 z-10" />
+          <span className="absolute left-1/2 -translate-x-1/2 -top-[6px] h-3 w-3 rounded-full bg-[#0c0d10] border-2 border-slate-400 shadow-[0_0_0_3px_rgba(9,9,12,0.85)] z-10" />
         )}
         {!opts?.noOutput && (
-          <span className="absolute left-1/2 -translate-x-1/2 -bottom-[6px] h-3 w-3 rounded-full bg-sky-300 border-2 border-sky-600 z-10" />
+          <span className="absolute left-1/2 -translate-x-1/2 -bottom-[6px] h-3 w-3 rounded-full bg-sky-400 border-2 border-sky-100/80 shadow-[0_0_10px_rgba(56,189,248,0.9)] z-10" />
         )}
         <div
           className="cursor-grab active:cursor-grabbing select-none"
@@ -708,32 +708,33 @@ export default function ProjectStudioPanel() {
         >
           {zone}
         </div>
-        <div className="px-2.5 py-2">{caption}</div>
+        <div className="px-3 py-2.5">{caption}</div>
       </div>
     )
   }
 
   const imgZone = (content: React.ReactNode) => (
-    <div className="h-[104px] bg-black/70 rounded-t-md flex items-center justify-center overflow-hidden relative">
+    <div className="h-[104px] bg-gradient-to-b from-black/30 to-black/75 rounded-t-[11px] flex items-center justify-center overflow-hidden relative shadow-[inset_0_1px_0_rgba(255,255,255,0.07)]">
       {content}
     </div>
   )
 
   const inputCls =
-    "w-full px-3 py-2 bg-[#1d1e23] border border-[#33343a] rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-600"
-  const labelCls = "block text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-1"
-  const cardCls = "bg-[#141519] border border-[#26272c] rounded-xl"
+    "w-full px-3 py-2 bg-white/[0.04] border border-white/10 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-400/70 focus:ring-2 focus:ring-sky-500/25 transition-shadow"
+  const labelCls = "block text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 mb-1.5"
+  const cardCls = "bg-white/[0.03] border border-white/[0.07] rounded-xl shadow-[0_10px_28px_rgba(0,0,0,0.35)]"
 
   const pendingScenes = scenes.filter((s) => !s.approved)
   const approvedScenes = scenes.filter((s) => s.approved)
 
   return (
-    <main className="h-screen overflow-hidden bg-[#0e0e10] text-slate-100 flex flex-col">
-      <header className="border-b border-[#26272c] bg-[#0e0e10]/95 sticky top-0 z-40">
+    <main className="studio-root h-screen overflow-hidden bg-[#09090c] text-slate-100 flex flex-col antialiased">
+      <style>{`.studio-root ::-webkit-scrollbar{width:9px;height:9px}.studio-root ::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.13);border-radius:8px;border:2px solid transparent;background-clip:content-box}.studio-root ::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,0.24);border:2px solid transparent;background-clip:content-box}.studio-root ::-webkit-scrollbar-track{background:transparent}.studio-root ::selection{background:rgba(56,189,248,0.35)}`}</style>
+      <header className="border-b border-white/[0.07] bg-[#0a0a0e]/90 backdrop-blur-md sticky top-0 z-40">
         <div className="px-4 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <Film className="h-5 w-5 text-sky-400 shrink-0" />
-            <h1 className="text-base font-bold text-white leading-tight truncate">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-sky-400 to-cyan-600 shadow-lg shadow-sky-950/60 ring-1 ring-white/20 shrink-0"><Film className="h-4 w-4 text-white" /></span>
+            <h1 className="text-[15px] font-semibold tracking-tight text-white leading-tight truncate">
               {projectTitle || "Estudio"}
             </h1>
             <span className="hidden md:inline text-xs text-slate-500">
@@ -748,7 +749,7 @@ export default function ProjectStudioPanel() {
             )}
             <button
               onClick={handleSave}
-              className="flex items-center gap-2 px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium rounded-full transition-colors"
+              className="flex items-center gap-2 px-4 py-2 bg-gradient-to-b from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 shadow-lg shadow-sky-950/50 ring-1 ring-inset ring-white/15 text-white text-sm font-medium rounded-full transition-colors"
             >
               <Save className="h-4 w-4" /> Guardar
             </button>
@@ -768,7 +769,7 @@ export default function ProjectStudioPanel() {
           </p>
           <button
             onClick={() => router.push("/projects")}
-            className="px-5 py-2.5 bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium rounded-full transition-colors"
+            className="px-5 py-2.5 bg-gradient-to-b from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 shadow-lg shadow-sky-950/50 ring-1 ring-inset ring-white/15 text-white text-sm font-medium rounded-full transition-colors"
           >
             Volver a Mis Proyectos
           </button>
@@ -776,10 +777,10 @@ export default function ProjectStudioPanel() {
       ) : (
         <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
           {/* CHAT DEL DIRECTOR */}
-          <aside className="lg:w-[320px] shrink-0 flex flex-col border-b lg:border-b-0 lg:border-r border-[#26272c] bg-[#101113] order-1 min-h-0 max-lg:max-h-[42vh]">
-            <div className="px-4 py-3 border-b border-[#26272c] flex items-center gap-2">
+          <aside className="lg:w-[320px] shrink-0 flex flex-col border-b lg:border-b-0 lg:border-r border-white/[0.07] bg-[#0e0e12] order-1 min-h-0 max-lg:max-h-[42vh]">
+            <div className="px-4 py-3 border-b border-white/[0.07] flex items-center gap-2">
               <span className="text-sm font-semibold text-white truncate">{projectTitle}</span>
-              <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#1d1e23] border border-[#33343a] text-slate-400">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] px-2 py-0.5 rounded-full bg-sky-500/10 border border-sky-400/25 text-sky-300">
                 Director
               </span>
             </div>
@@ -802,10 +803,10 @@ export default function ProjectStudioPanel() {
                     <div
                       className={`px-3.5 py-2.5 rounded-xl text-sm leading-relaxed whitespace-pre-wrap ${
                         m.role === "user"
-                          ? "bg-[#22314e] text-slate-100"
+                          ? "bg-gradient-to-b from-sky-500/25 to-sky-600/10 border border-sky-300/20 text-slate-50 shadow-[0_6px_18px_rgba(2,132,199,0.18)]"
                           : m.role === "system"
                             ? "bg-amber-950/60 border border-amber-800/70 text-amber-200 text-xs"
-                            : "bg-[#17181c] border border-[#26272c] text-slate-200"
+                            : "bg-white/[0.04] border border-white/[0.07] text-slate-200 shadow-[0_4px_14px_rgba(0,0,0,0.25)]"
                       }`}
                     >
                       {m.content}
@@ -819,7 +820,7 @@ export default function ProjectStudioPanel() {
                 </div>
               )}
             </div>
-            <div className="p-3 border-t border-[#26272c] space-y-2 shrink-0 bg-[#101113]">
+            <div className="p-3 border-t border-white/[0.07] space-y-2 shrink-0 bg-[#0e0e12]">
               <div className="flex gap-2">
                 <textarea
                   value={chatInput}
@@ -832,12 +833,12 @@ export default function ProjectStudioPanel() {
                   }}
                   rows={2}
                   placeholder="Escribe tu mensaje…"
-                  className="flex-1 px-3 py-2 bg-[#17181c] border border-[#33343a] rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-600 resize-none"
+                  className="flex-1 px-3 py-2 bg-[#16171c] border border-white/10 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-400/70 focus:ring-2 focus:ring-sky-500/25 resize-none transition-shadow"
                 />
                 <button
                   onClick={() => void sendChat()}
                   disabled={!chatInput.trim() || chatBusy}
-                  className="self-end p-2.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white rounded-lg transition-colors"
+                  className="self-end p-2.5 bg-gradient-to-b from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 shadow-lg shadow-sky-950/50 ring-1 ring-inset ring-white/15 disabled:opacity-50 text-white rounded-lg transition-colors"
                   aria-label="Enviar"
                 >
                   <Send className="h-4 w-4" />
@@ -845,16 +846,16 @@ export default function ProjectStudioPanel() {
               </div>
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                <span className="flex rounded-full overflow-hidden border border-[#33343a] text-[11px]">
+                <span className="flex rounded-full overflow-hidden border border-white/10 text-[11px]">
                   <button
                     onClick={() => setGateMode("ask")}
-                    className={`px-2.5 py-1 ${gateMode === "ask" ? "bg-sky-600 text-white" : "bg-[#1d1e23] text-slate-300"}`}
+                    className={`px-2.5 py-1 ${gateMode === "ask" ? "bg-sky-500 text-white shadow" : "bg-white/[0.05] text-slate-300"}`}
                   >
                     Preguntar
                   </button>
                   <button
                     onClick={() => setGateMode("auto")}
-                    className={`px-2.5 py-1 ${gateMode === "auto" ? "bg-sky-600 text-white" : "bg-[#1d1e23] text-slate-300"}`}
+                    className={`px-2.5 py-1 ${gateMode === "auto" ? "bg-sky-500 text-white shadow" : "bg-white/[0.05] text-slate-300"}`}
                   >
                     Auto
                   </button>
@@ -865,17 +866,17 @@ export default function ProjectStudioPanel() {
           </aside>
 
           {/* ESTUDIO */}
-          <section className="flex-1 flex flex-col order-2 min-h-0 min-w-0 bg-[#0e0e10]">
+          <section className="flex-1 flex flex-col order-2 min-h-0 min-w-0 bg-[#09090c]">
             <div className="px-3 pt-2.5 flex flex-wrap items-center gap-2 shrink-0">
               <button
                 onClick={() => router.push("/projects")}
-                className="flex items-center gap-2 px-4 py-2 bg-[#17181c] border border-[#33343a] hover:border-slate-500 rounded-full text-sm font-semibold text-white transition-colors"
+                className="flex items-center gap-2 px-4 py-2 bg-[#16171c] border border-white/10 hover:border-slate-500 rounded-full text-sm font-semibold text-white transition-colors"
               >
                 {projectTitle} <ChevronDown className="h-4 w-4 text-slate-400" />
               </button>
               <button
                 onClick={() => router.push("/projects/new")}
-                className="px-4 py-2 bg-[#17181c] border border-[#33343a] hover:border-slate-500 rounded-full text-sm text-slate-200 transition-colors"
+                className="px-4 py-2 bg-[#16171c] border border-white/10 hover:border-slate-500 rounded-full text-sm text-slate-200 transition-colors"
               >
                 + Nuevo
               </button>
@@ -888,7 +889,7 @@ export default function ProjectStudioPanel() {
               </button>
               <button
                 onClick={() => router.push("/projects")}
-                className="px-5 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-full text-sm font-medium transition-colors"
+                className="px-5 py-2 bg-gradient-to-b from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 shadow-lg shadow-sky-950/50 ring-1 ring-inset ring-white/15 text-white rounded-full text-sm font-medium transition-colors"
               >
                 Volver
               </button>
@@ -899,8 +900,8 @@ export default function ProjectStudioPanel() {
                 onClick={() => setViewTab("canvas")}
                 className={`px-4 py-1.5 rounded-full text-sm border transition-colors ${
                   viewTab === "canvas"
-                    ? "border-sky-500 text-white bg-sky-600/20"
-                    : "border-[#33343a] text-slate-400 hover:text-white"
+                    ? "border-sky-400/60 text-white bg-sky-500/15 shadow-[0_0_0_1px_rgba(56,189,248,0.25),0_6px_16px_rgba(2,132,199,0.25)]"
+                    : "border-white/10 text-slate-400 hover:text-white"
                 }`}
               >
                 Canvas
@@ -909,8 +910,8 @@ export default function ProjectStudioPanel() {
                 onClick={() => setViewTab("tablero")}
                 className={`px-4 py-1.5 rounded-full text-sm border transition-colors ${
                   viewTab === "tablero"
-                    ? "border-sky-500 text-white bg-sky-600/20"
-                    : "border-[#33343a] text-slate-400 hover:text-white"
+                    ? "border-sky-400/60 text-white bg-sky-500/15 shadow-[0_0_0_1px_rgba(56,189,248,0.25),0_6px_16px_rgba(2,132,199,0.25)]"
+                    : "border-white/10 text-slate-400 hover:text-white"
                 }`}
               >
                 Tablero
@@ -939,7 +940,7 @@ export default function ProjectStudioPanel() {
                             setSelection({ kind: "clip", id: s.id })
                             setViewTab("canvas")
                           }}
-                          className="w-full text-left bg-[#141519] border border-[#26272c] hover:border-slate-500 rounded-lg px-3 py-2.5 transition-colors"
+                          className="w-full text-left bg-white/[0.03] border border-white/[0.07] hover:border-slate-500 rounded-lg px-3 py-2.5 transition-colors"
                         >
                           <p className="text-sm font-medium text-white">
                             <span className="font-mono text-sky-400 text-xs mr-2">CLIP {s.number}</span>
@@ -965,7 +966,7 @@ export default function ProjectStudioPanel() {
                             setSelection({ kind: "clip", id: s.id })
                             setViewTab("canvas")
                           }}
-                          className="w-full text-left bg-[#141519] border border-emerald-900/60 hover:border-emerald-600 rounded-lg px-3 py-2.5 transition-colors"
+                          className="w-full text-left bg-white/[0.03] border border-emerald-900/60 hover:border-emerald-600 rounded-lg px-3 py-2.5 transition-colors"
                         >
                           <p className="text-sm font-medium text-white">
                             <span className="font-mono text-emerald-400 text-xs mr-2">CLIP {s.number}</span>
@@ -982,7 +983,7 @@ export default function ProjectStudioPanel() {
                 </p>
               </div>
             ) : (
-              <div className="flex-1 relative mt-2.5 mx-2.5 mb-2.5 min-h-0 rounded-xl border border-[#26272c] overflow-hidden bg-[#101113]">
+              <div className="flex-1 relative mt-2.5 mx-2.5 mb-2.5 min-h-0 rounded-xl border border-white/[0.07] overflow-hidden bg-[#0c0d10] shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_24px_60px_rgba(0,0,0,0.4)]">
                 <section
                   ref={canvasRef}
                   className="absolute inset-0 overflow-hidden select-none cursor-grab active:cursor-grabbing"
@@ -994,7 +995,7 @@ export default function ProjectStudioPanel() {
                       transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
                       width: 5000,
                       height: 4000,
-                      backgroundImage: "radial-gradient(circle, rgba(148,163,184,0.15) 1.2px, transparent 1.2px)",
+                      backgroundImage: "radial-gradient(circle, rgba(148,163,184,0.12) 1px, transparent 1px)",
                       backgroundSize: "26px 26px",
                     }}
                   >
@@ -1146,17 +1147,17 @@ export default function ProjectStudioPanel() {
                   </div>
                 </section>
 
-                <div className="absolute bottom-3 left-3 z-20 flex gap-2 bg-[#17181c]/90 border border-[#33343a] rounded-lg p-2 backdrop-blur">
+                <div className="absolute bottom-3 left-3 z-20 flex gap-2 bg-[#14161b]/90 border border-white/10 rounded-xl shadow-[0_14px_36px_rgba(0,0,0,0.5)] ring-1 ring-white/[0.04] p-2 backdrop-blur">
                   <input
                     value={newSceneTitle}
                     onChange={(e) => setNewSceneTitle(e.target.value)}
                     placeholder="Título del nuevo clip"
-                    className="w-48 px-3 py-1.5 bg-[#1d1e23] border border-[#33343a] rounded-md text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-600"
+                    className="w-48 px-3 py-1.5 bg-white/[0.05] border border-white/10 rounded-md text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-600"
                   />
                   <button
                     onClick={handleAddScene}
                     disabled={!newSceneTitle.trim()}
-                    className="flex items-center gap-1 px-3 py-1.5 bg-[#1d1e23] hover:bg-[#26272c] disabled:opacity-50 text-white text-sm rounded-md border border-[#3a3b41] transition-colors"
+                    className="flex items-center gap-1 px-3 py-1.5 bg-white/[0.05] hover:bg-[#26272c] disabled:opacity-50 text-white text-sm rounded-md border border-[#3a3b41] transition-colors"
                   >
                     <Plus className="h-4 w-4" /> Nodo clip
                   </button>
@@ -1165,27 +1166,27 @@ export default function ProjectStudioPanel() {
                 <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 hidden md:flex items-center gap-2">
                   <button
                     onClick={() => router.push(`/projects/${projectId}/script`)}
-                    className="px-4 py-2 bg-[#17181c]/90 border border-[#33343a] hover:border-slate-500 rounded-full text-sm text-slate-200 backdrop-blur transition-colors"
+                    className="px-4 py-2 bg-[#16171c]/90 border border-white/10 hover:border-slate-500 rounded-full text-sm text-slate-200 backdrop-blur transition-colors"
                   >
                     Preparar todo el guion
                   </button>
                   <button
                     disabled
                     title="Se activa en la fase del motor"
-                    className="flex items-center gap-1.5 px-4 py-2 bg-[#17181c]/70 border border-[#26272c] rounded-full text-sm text-slate-500 cursor-not-allowed"
+                    className="flex items-center gap-1.5 px-4 py-2 bg-[#16171c]/70 border border-white/[0.07] rounded-full text-sm text-slate-500 cursor-not-allowed"
                   >
                     <Lock className="h-3.5 w-3.5" /> Producir el alcance
                   </button>
                   <button
                     disabled
                     title="Se activa en la fase del motor"
-                    className="flex items-center gap-1.5 px-4 py-2 bg-[#17181c]/70 border border-[#26272c] rounded-full text-sm text-slate-500 cursor-not-allowed"
+                    className="flex items-center gap-1.5 px-4 py-2 bg-[#16171c]/70 border border-white/[0.07] rounded-full text-sm text-slate-500 cursor-not-allowed"
                   >
                     <Lock className="h-3.5 w-3.5" /> Montar lo producido
                   </button>
                 </div>
 
-                <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1 bg-[#17181c]/90 border border-[#33343a] rounded-lg p-1 backdrop-blur">
+                <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1 bg-[#14161b]/90 border border-white/10 rounded-xl shadow-[0_14px_36px_rgba(0,0,0,0.5)] ring-1 ring-white/[0.04] p-1 backdrop-blur">
                   <button
                     onClick={() => setScale((s) => Math.max(0.15, +(s - 0.1).toFixed(2)))}
                     className="px-2.5 py-1.5 text-slate-300 hover:text-white hover:bg-[#26272c] rounded"
@@ -1213,7 +1214,7 @@ export default function ProjectStudioPanel() {
           </section>
 
           {/* INSPECTOR DEL NODO */}
-          <aside className="lg:w-[340px] shrink-0 lg:overflow-y-auto min-h-0 border-t lg:border-t-0 lg:border-l border-[#26272c] p-3 bg-[#101113] order-3">
+          <aside className="lg:w-[340px] shrink-0 lg:overflow-y-auto min-h-0 border-t lg:border-t-0 lg:border-l border-white/[0.07] p-3 bg-[#0e0e12] order-3">
             {selection.kind === "guion" ? (
               <div className="space-y-4">
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
@@ -1237,7 +1238,7 @@ export default function ProjectStudioPanel() {
                   <div>
                     <label className={labelCls}>Guion cargado</label>
                     {scriptText ? (
-                      <pre className="text-[11px] leading-relaxed text-slate-400 whitespace-pre-wrap font-mono bg-black/40 border border-[#26272c] rounded-lg p-3 max-h-80 overflow-y-auto">
+                      <pre className="text-[11px] leading-relaxed text-slate-400 whitespace-pre-wrap font-mono bg-black/40 border border-white/[0.07] rounded-lg p-3 max-h-80 overflow-y-auto">
                         {scriptText.slice(0, 3000)}
                       </pre>
                     ) : (
@@ -1246,7 +1247,7 @@ export default function ProjectStudioPanel() {
                   </div>
                   <button
                     onClick={() => router.push(`/projects/${projectId}/script`)}
-                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium rounded-full transition-colors"
+                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-b from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 shadow-lg shadow-sky-950/50 ring-1 ring-inset ring-white/15 text-white text-sm font-medium rounded-full transition-colors"
                   >
                     <Sparkles className="h-4 w-4" /> Generar desde guion
                   </button>
@@ -1277,7 +1278,7 @@ export default function ProjectStudioPanel() {
                     ) : (
                       <ul className="space-y-3">
                         {characters.map((c) => (
-                          <li key={c.id} className="border-b border-[#26272c] pb-3 last:border-0 last:pb-0">
+                          <li key={c.id} className="border-b border-white/[0.07] pb-3 last:border-0 last:pb-0">
                             <p className="text-sm font-medium text-white">{c.name}</p>
                             {c.role && <p className="text-xs text-sky-300">{c.role}</p>}
                             {c.appearance && <p className="text-xs text-slate-400 mt-1">{c.appearance}</p>}
@@ -1297,7 +1298,7 @@ export default function ProjectStudioPanel() {
                     ) : (
                       <ul className="space-y-3">
                         {locations.map((l, i) => (
-                          <li key={`${l.name}-${i}`} className="border-b border-[#26272c] pb-3 last:border-0 last:pb-0">
+                          <li key={`${l.name}-${i}`} className="border-b border-white/[0.07] pb-3 last:border-0 last:pb-0">
                             <p className="text-sm font-medium text-white">
                               {l.name}
                               {l.time_of_day ? <span className="text-slate-400 font-normal"> · {l.time_of_day}</span> : null}
@@ -1311,7 +1312,7 @@ export default function ProjectStudioPanel() {
                   </div>
                   <button
                     onClick={handleSave}
-                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium rounded-full transition-colors"
+                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-b from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 shadow-lg shadow-sky-950/50 ring-1 ring-inset ring-white/15 text-white text-sm font-medium rounded-full transition-colors"
                   >
                     <Save className="h-4 w-4" /> Guardar biblia
                   </button>
@@ -1407,7 +1408,7 @@ export default function ProjectStudioPanel() {
                       ) : (
                         <button
                           onClick={() => updateScene(selected.id, { approved: true })}
-                          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium rounded-full transition-colors"
+                          className="px-4 py-2 bg-gradient-to-b from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 shadow-lg shadow-emerald-950/50 ring-1 ring-inset ring-white/15 text-white text-sm font-medium rounded-full transition-colors"
                         >
                           Aprobar plan de este clip
                         </button>
@@ -1424,7 +1425,7 @@ export default function ProjectStudioPanel() {
                         </div>
                         <button
                           onClick={() => handleDeleteScene(selected.id)}
-                          className="p-2 text-slate-500 hover:text-red-400 hover:bg-[#1d1e23] rounded-lg transition-colors"
+                          className="p-2 text-slate-500 hover:text-red-400 hover:bg-white/[0.05] rounded-lg transition-colors"
                           aria-label="Eliminar clip"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -1433,7 +1434,7 @@ export default function ProjectStudioPanel() {
 
                       <div>
                         <label className={labelCls}>Guion de producción</label>
-                        <pre className="text-[11px] leading-relaxed text-slate-300 whitespace-pre-wrap font-mono bg-black/40 border border-[#26272c] rounded-lg p-3 max-h-72 overflow-y-auto">
+                        <pre className="text-[11px] leading-relaxed text-slate-300 whitespace-pre-wrap font-mono bg-black/40 border border-white/[0.07] rounded-lg p-3 max-h-72 overflow-y-auto">
                           {buildProductionScript(selected)}
                         </pre>
                       </div>
@@ -1536,7 +1537,7 @@ export default function ProjectStudioPanel() {
 
                       <button
                         onClick={handleSave}
-                        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium rounded-full transition-colors"
+                        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-b from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 shadow-lg shadow-sky-950/50 ring-1 ring-inset ring-white/15 text-white text-sm font-medium rounded-full transition-colors"
                       >
                         <Save className="h-4 w-4" /> Guardar cambios del proyecto
                       </button>
