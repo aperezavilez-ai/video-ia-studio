@@ -48,6 +48,42 @@ async function callMeai(
   }
 }
 
+// Contexto COMPACTO para el Director: con el guion completo por clip el
+// proyecto real pesaba 12.000 caracteres y el modelo no respondia en 35 s.
+// El Director trabaja con numeros, titulos, resumenes y estados; el texto
+// largo vive en el panel, no en el prompt.
+function compactProject(project: any) {
+  const clips = (Array.isArray(project?.clips) ? project.clips : []).map((c: any) => ({
+    numero: c.number,
+    titulo: String(c.title || c.slugline || "").slice(0, 120),
+    resumen: String(c.summary || "").slice(0, 220),
+    duracion_seg: c.duration_sec ?? c.durationSec,
+    aprobado: !!c.approved,
+    plano: c.shot_type || c.shotType || undefined,
+    movimiento: c.movement || undefined,
+    mood: c.mood || undefined,
+    prompt: String(c.prompt || "").slice(0, 160) || undefined,
+  }))
+  const characters = (Array.isArray(project?.characters) ? project.characters : []).map((c: any) => ({
+    nombre: c.name,
+    rol: String(c.role || "").slice(0, 100) || undefined,
+    apariencia: String(c.appearance || "").slice(0, 140) || undefined,
+  }))
+  const locations = (Array.isArray(project?.locations) ? project.locations : []).map((l: any) =>
+    typeof l === "string" ? l : `${l.name || ""}${l.time_of_day ? ` (${l.time_of_day})` : ""}`,
+  )
+  return {
+    titulo: project?.title,
+    genero: project?.genre,
+    formato: project?.format,
+    tono: project?.tone,
+    biblia: String(project?.bible_notes || project?.bibleNotes || "").slice(0, 800) || undefined,
+    clips,
+    personajes: characters,
+    locaciones: locations,
+  }
+}
+
 const str = (v: unknown, max = 2000): string | undefined => {
   if (typeof v !== "string") return undefined
   const t = v.trim()
@@ -192,7 +228,7 @@ export async function POST(req: NextRequest) {
         content:
           DIRECTOR_SYSTEM_PROMPT +
           "\n\nCONTEXTO DEL PROYECTO (JSON):\n" +
-          JSON.stringify(project).slice(0, 12000),
+          JSON.stringify(compactProject(project)).slice(0, 9000),
       },
       ...messages
         .filter((m) => m && typeof m.content === "string" && (m.role === "user" || m.role === "assistant"))
