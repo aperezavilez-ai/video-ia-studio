@@ -190,6 +190,7 @@ export default function ProjectStudioPanel() {
   const [pan, setPan] = useState<Pos>({ x: 8, y: 8 })
   const nodeRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const canvasRef = useRef<HTMLElement | null>(null)
+  const autoFitDone = useRef(false)
   const dragRef = useRef<{ id: string; startX: number; startY: number; orig: Pos } | null>(null)
   const panRef = useRef<{ startX: number; startY: number; orig: Pos } | null>(null)
   const positionsRef = useRef<Record<string, Pos>>({})
@@ -618,6 +619,17 @@ export default function ProjectStudioPanel() {
     setPan({ x: (cw - bw * s) / 2 - minX * s, y: (ch - bh * s) / 2 - minY * s })
   }
 
+  // Auto-encaje al abrir: si el proyecto no trae posiciones guardadas, el
+  // grafo completo se ajusta a la ventana (nada de abrir cortado al 80%).
+  useEffect(() => {
+    if (!loaded || autoFitDone.current || scenes.length === 0) return
+    autoFitDone.current = true
+    if (Object.keys(positions).length > 0) return
+    const raf = requestAnimationFrame(() => requestAnimationFrame(() => fitView()))
+    return () => cancelAnimationFrame(raf)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, scenes.length])
+
   type Edge = { from: string; to: string; kind: "main" | "ref" }
   const edges: Edge[] = [{ from: "guion", to: "biblia", kind: "main" }]
   for (const c of characters) edges.push({ from: "biblia", to: `char:${c.id}`, kind: "main" })
@@ -716,7 +728,7 @@ export default function ProjectStudioPanel() {
   const approvedScenes = scenes.filter((s) => s.approved)
 
   return (
-    <main className="min-h-screen bg-[#0e0e10] text-slate-100 flex flex-col">
+    <main className="h-screen overflow-hidden bg-[#0e0e10] text-slate-100 flex flex-col">
       <header className="border-b border-[#26272c] bg-[#0e0e10]/95 sticky top-0 z-40">
         <div className="px-4 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -762,16 +774,16 @@ export default function ProjectStudioPanel() {
           </button>
         </div>
       ) : (
-        <div className="flex-1 flex flex-col xl:flex-row xl:min-h-0">
+        <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
           {/* CHAT DEL DIRECTOR */}
-          <aside className="xl:w-[420px] shrink-0 flex flex-col border-b xl:border-b-0 xl:border-r border-[#26272c] bg-[#101113] order-1 xl:min-h-0">
+          <aside className="lg:w-[320px] shrink-0 flex flex-col border-b lg:border-b-0 lg:border-r border-[#26272c] bg-[#101113] order-1 min-h-0 max-lg:max-h-[42vh]">
             <div className="px-4 py-3 border-b border-[#26272c] flex items-center gap-2">
               <span className="text-sm font-semibold text-white truncate">{projectTitle}</span>
               <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#1d1e23] border border-[#33343a] text-slate-400">
                 Director
               </span>
             </div>
-            <div ref={chatBoxRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-4 min-h-[320px] xl:min-h-0">
+            <div ref={chatBoxRef} className="flex-1 overflow-y-auto px-3 py-3 space-y-4 min-h-0">
               {chatMessages.length === 0 ? (
                 <div className="text-[13px] text-slate-500 leading-relaxed space-y-2">
                   <p>
@@ -807,7 +819,7 @@ export default function ProjectStudioPanel() {
                 </div>
               )}
             </div>
-            <div className="p-3 border-t border-[#26272c] space-y-2">
+            <div className="p-3 border-t border-[#26272c] space-y-2 shrink-0 bg-[#101113]">
               <div className="flex gap-2">
                 <textarea
                   value={chatInput}
@@ -853,8 +865,8 @@ export default function ProjectStudioPanel() {
           </aside>
 
           {/* ESTUDIO */}
-          <section className="flex-1 flex flex-col order-2 xl:min-h-0 bg-[#0e0e10]">
-            <div className="px-4 pt-3 flex flex-wrap items-center gap-3">
+          <section className="flex-1 flex flex-col order-2 min-h-0 min-w-0 bg-[#0e0e10]">
+            <div className="px-3 pt-2.5 flex flex-wrap items-center gap-2 shrink-0">
               <button
                 onClick={() => router.push("/projects")}
                 className="flex items-center gap-2 px-4 py-2 bg-[#17181c] border border-[#33343a] hover:border-slate-500 rounded-full text-sm font-semibold text-white transition-colors"
@@ -970,7 +982,7 @@ export default function ProjectStudioPanel() {
                 </p>
               </div>
             ) : (
-              <div className="flex-1 relative mt-3 mx-3 mb-3 rounded-xl border border-[#26272c] overflow-hidden bg-[#101113]">
+              <div className="flex-1 relative mt-2.5 mx-2.5 mb-2.5 min-h-0 rounded-xl border border-[#26272c] overflow-hidden bg-[#101113]">
                 <section
                   ref={canvasRef}
                   className="absolute inset-0 overflow-hidden select-none cursor-grab active:cursor-grabbing"
@@ -1201,7 +1213,7 @@ export default function ProjectStudioPanel() {
           </section>
 
           {/* INSPECTOR DEL NODO */}
-          <aside className="xl:w-[380px] shrink-0 xl:overflow-y-auto border-t xl:border-t-0 xl:border-l border-[#26272c] p-4 bg-[#101113] order-3">
+          <aside className="lg:w-[340px] shrink-0 lg:overflow-y-auto min-h-0 border-t lg:border-t-0 lg:border-l border-[#26272c] p-3 bg-[#101113] order-3">
             {selection.kind === "guion" ? (
               <div className="space-y-4">
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
