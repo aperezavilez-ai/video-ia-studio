@@ -443,6 +443,129 @@ export default function ProjectStudioPanel() {
     setTimeout(() => setSavedSuccess(false), 2500)
   }
 
+  const applyDirectorActions = (actions: any[]): { patch: Record<string, unknown>; resumen: string } => {
+    let nextScenes = scenes
+    let nextCharacters = characters
+    let nextBible = continuityBible
+    const applied: string[] = []
+    const idxByNumber = (n: unknown) => nextScenes.findIndex((s) => s.number === Number(n))
+    for (const a of actions) {
+      if (!a || typeof a !== "object") continue
+      if (a.type === "aprobar_clip" || a.type === "quitar_aprobacion") {
+        const i = idxByNumber(a.numero)
+        if (i >= 0) {
+          nextScenes = nextScenes.map((s, j) =>
+            j === i ? { ...s, approved: a.type === "aprobar_clip", production_script: undefined } : s,
+          )
+          if (a.resumen) applied.push(a.resumen)
+        }
+      } else if (a.type === "editar_clip") {
+        const i = idxByNumber(a.numero)
+        if (i >= 0) {
+          const c = a.cambios || {}
+          const { shot_type, movement, ...rest } = c
+          nextScenes = nextScenes.map((s, j) =>
+            j === i
+              ? {
+                  ...s,
+                  ...rest,
+                  camera: {
+                    ...(s.camera || {}),
+                    ...(shot_type !== undefined ? { shot_type } : {}),
+                    ...(movement !== undefined ? { movement } : {}),
+                  },
+                  production_script: undefined,
+                }
+              : s,
+          )
+          if (a.resumen) applied.push(a.resumen)
+        }
+      } else if (a.type === "crear_personaje") {
+        const p = a.personaje || {}
+        if (p.name) {
+          nextCharacters = [
+            ...nextCharacters,
+            {
+              id: `c${Date.now()}${applied.length}`,
+              name: p.name,
+              role: p.role || "",
+              prompt: p.appearance || "",
+              appearance: p.appearance,
+              wardrobe: p.wardrobe,
+            },
+          ]
+          if (a.resumen) applied.push(a.resumen)
+        }
+      } else if (a.type === "editar_personaje") {
+        const i = nextCharacters.findIndex(
+          (c) => c.name.trim().toLowerCase() === String(a.nombre || "").trim().toLowerCase(),
+        )
+        if (i >= 0) {
+          nextCharacters = nextCharacters.map((c, j) => (j === i ? { ...c, ...(a.cambios || {}) } : c))
+          if (a.resumen) applied.push(a.resumen)
+        }
+      } else if (a.type === "agregar_clip") {
+        const cl = a.clip || {}
+        if (cl.title) {
+          nextScenes = [
+            ...nextScenes,
+            {
+              id: `s${Date.now()}${applied.length}`,
+              number: nextScenes.length + 1,
+              title: cl.title,
+              prompt: "",
+              status: "pending" as const,
+              approved: false,
+              durationSec: cl.durationSec || 6,
+              summary: cl.summary,
+              dialogues: [],
+              characters_present: [],
+            },
+          ]
+          if (a.resumen) applied.push(a.resumen)
+        }
+      } else if (a.type === "actualizar_biblia") {
+        if (typeof a.texto === "string") {
+          nextBible = a.texto
+          if (a.resumen) applied.push(a.resumen)
+        }
+      }
+    }
+    if (!applied.length) return { patch: {}, resumen: "" }
+    setScenes(nextScenes)
+    setCharacters(nextCharacters)
+    setContinuityBible(nextBible)
+    const patch: Record<string, unknown> = {
+      continuity_bible: nextBible,
+      characters: nextCharacters,
+      scenes: nextScenes.map((s) => ({
+        id: s.id,
+        number: s.number,
+        title: s.title,
+        prompt: s.prompt,
+        status: s.status,
+        approved: Boolean(s.approved),
+        durationSec: s.durationSec,
+        slugline: s.slugline,
+        location: s.location,
+        time_of_day: s.time_of_day,
+        summary: s.summary,
+        action: s.action,
+        characters_present: presentNames(s),
+        dialogues: s.dialogues || [],
+        camera: s.camera,
+        visual_intention: s.visual_intention,
+        verbal_intention: s.verbal_intention,
+        wardrobe_continuity: s.wardrobe_continuity,
+        continuity_in: s.continuity_in,
+        continuity_out: s.continuity_out,
+        mood: s.mood,
+        production_script: buildProductionScript(s),
+      })),
+    }
+    return { patch, resumen: applied.join(". ") }
+  }
+
   const sendChat = async () => {
     const text = chatInput.trim()
     if (!text || chatBusy) return
@@ -469,27 +592,49 @@ export default function ProjectStudioPanel() {
               number: s.number,
               slugline: s.slugline || s.title,
               summary: s.summary,
+              action: s.action,
               prompt: s.prompt,
               approved: Boolean(s.approved),
               duration_sec: s.durationSec,
+              camera: s.camera,
+              mood: s.mood,
+              visual_intention: s.visual_intention,
+              verbal_intention: s.verbal_intention,
+              wardrobe_continuity: s.wardrobe_continuity,
+              continuity_in: s.continuity_in,
+              continuity_out: s.continuity_out,
+              characters_present: presentNames(s),
             })),
           },
         }),
       })
       const data = await res.json().catch(() => null)
-      const reply: ChatMessage =
-        data && data.ok && typeof data.reply === "string"
-          ? { role: "assistant", content: data.reply }
-          : {
-              role: "system",
-              content:
-                "El Director no respondió en este momento (" +
-                (data?.detail || "sin conexión con ME AI") +
-                "). Tu mensaje quedó guardado en el historial del proyecto.",
-            }
-      const final = [...withUser, reply]
-      setChatMessages(final)
-      writeRecord({ director_chat: final })
+      if (data && data.ok && typeof data.reply === "string") {
+        let extraPatch: Record<string, unknown> = {}
+        let note = ""
+        if (Array.isArray(data.actions) && data.actions.length) {
+          const applied = applyDirectorActions(data.actions)
+          extraPatch = applied.patch
+          note = applied.resumen
+        }
+        const final: ChatMessage[] = [...withUser, { role: "assistant", content: data.reply }]
+        if (note) {
+          final.push({ role: "system", content: "Cambios aplicados en el proyecto: " + note + "." })
+        }
+        setChatMessages(final)
+        writeRecord({ ...extraPatch, director_chat: final })
+      } else {
+        const reply: ChatMessage = {
+          role: "system",
+          content:
+            "El Director no respondió en este momento (" +
+            (data?.detail || "sin conexión con ME AI") +
+            "). Tu mensaje quedó guardado en el historial del proyecto.",
+        }
+        const final = [...withUser, reply]
+        setChatMessages(final)
+        writeRecord({ director_chat: final })
+      }
     } catch {
       const final: ChatMessage[] = [
         ...withUser,
