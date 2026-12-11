@@ -191,26 +191,23 @@ export default function NewProject() {
         scriptFromDocx,
       )
 
-      // Persistencia remota en segundo plano (no bloquea la UI)
-      void fetch("/api/projects", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: (localAnalysis.title || title).trim(),
-          genre: localAnalysis.genre || genre,
-          duration,
-          description: `Duración estimada: ${duration} · ${localAnalysis.clips.length} clips`,
-          script_text: scriptFromDocx.slice(0, 60_000),
-          analysis: {
-            ...localAnalysis,
-            clips: localAnalysis.clips.map((c) => ({
-              ...c,
-              action: c.action.slice(0, 1200),
-              prompt: c.prompt.slice(0, 1500),
-            })),
-          },
-        }),
-      }).catch((err) => console.warn("Sync remoto diferido", err))
+      // Persistencia remota en segundo plano: el registro completo recien
+      // guardado en el navegador sube a Supabase con el mismo id, para que
+      // el estudio lo encuentre ahi (unica fuente) desde cualquier equipo.
+      try {
+        const storedNow = localStorage.getItem("video_ia_projects")
+        const arrNow = storedNow ? JSON.parse(storedNow) : []
+        const recNow = Array.isArray(arrNow)
+          ? arrNow.find((p: { id: string }) => p.id === projectId)
+          : null
+        if (recNow) {
+          void fetch("/api/projects", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ record: recNow }),
+          }).catch((err) => console.warn("Sync remoto diferido", err))
+        }
+      } catch {}
 
       router.push(`/projects/${projectId}?tab=scenes`)
     } catch (err) {

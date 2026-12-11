@@ -3,8 +3,7 @@
 import { useState, useEffect } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Film, Plus, ArrowLeft, Calendar, Clock, Video, Image as ImageIcon, Music, Settings, Trash2, Play } from "lucide-react"
-import { fetchProjects as apiFetchProjects, createProject as apiCreateProject, deleteProject as apiDeleteProject } from "@/lib/api"
+import { Film, Plus, ArrowLeft, Calendar, Clock, Video, Image as ImageIcon, Music, Settings, Trash2, Play, Upload } from "lucide-react"
 
 interface Project {
   id: string
@@ -93,29 +92,57 @@ export default function ProjectsPage() {
   const [showNewProject, setShowNewProject] = useState(false)
   const [newTitle, setNewTitle] = useState("")
   const [newGenre, setNewGenre] = useState("")
+  const [cloudMode, setCloudMode] = useState(false)
+  const [localPending, setLocalPending] = useState(0)
+  const [importing, setImporting] = useState(false)
+  const [importMsg, setImportMsg] = useState("")
+
+  const readLocalRecords = (): any[] => {
+    try {
+      const stored = localStorage.getItem("video_ia_projects")
+      const parsed = stored ? JSON.parse(stored) : []
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
+  }
+
+  const countPending = (cloudIds: Set<string>) => {
+    const pending = readLocalRecords().filter((p: any) => p && p.id && !cloudIds.has(String(p.id)))
+    setLocalPending(pending.length)
+  }
+
+  const loadCloud = async (): Promise<boolean> => {
+    try {
+      const res = await fetch("/api/projects", { cache: "no-store" })
+      const data = await res.json().catch(() => null)
+      if (res.ok && data?.ok && Array.isArray(data.projects)) {
+        const formatted: Project[] = data.projects.map((p: any) => ({
+          id: String(p.id),
+          title: p.title || "Sin titulo",
+          genre: p.genre || "Sin genero",
+          duration: durationLabels[p.duration] || p.duration || "0 min",
+          status: (validStatuses.includes(p.status) ? p.status : "draft") as Project["status"],
+          createdAt: String(p.createdAt || new Date().toISOString()).split("T")[0],
+          scenes: Number(p.scenes) || 0,
+          characters: Number(p.characters) || 0,
+        }))
+        setProjects(formatted)
+        setCloudMode(true)
+        countPending(new Set(formatted.map((p) => p.id)))
+        return true
+      }
+    } catch {}
+    return false
+  }
 
   useEffect(() => {
     async function loadProjects() {
-      try {
-        const backendProjects = await apiFetchProjects()
-        if (Array.isArray(backendProjects) && backendProjects.length > 0) {
-          const formatted: Project[] = backendProjects.map((p) => ({
-            id: p.id.toString(),
-            title: p.title,
-            genre: p.genre || "Sin género",
-            duration: "0 min",
-            status: p.status === "in_progress" ? "production" : (p.status as any) || "draft",
-            createdAt: p.created_at ? p.created_at.split("T")[0] : new Date().toISOString().split("T")[0],
-            scenes: p.scenes?.length || 0,
-            characters: p.characters?.length || 0,
-          }))
-          setProjects(formatted)
-          return
-        }
-      } catch (e) {
-        console.warn("Backend not reached, using local fallback")
-      }
-
+      // Fuente principal: Supabase. La copia de este navegador queda como
+      // respaldo y como origen de la migracion.
+      if (await loadCloud()) return
+      setCloudMode(false)
+      countPending(new Set())
       try {
         const stored = localStorage.getItem("video_ia_projects")
         if (stored) {
@@ -130,56 +157,113 @@ export default function ProjectsPage() {
       } catch {}
     }
     loadProjects()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  const projectScore = (r: any): number =>
+    (Array.isArray(r?.scenes) ? r.scenes.length : 0) * 10 +
+    (Array.isArray(r?.characters) ? r.characters.length : 0) * 5 +
+    (Array.isArray(r?.locations) ? r.locations.length : 0) +
+    (typeof r?.script === "string" && r.script.length > 100 ? 3 : 0)
+
+  const handleImport = async () => {
+    setImporting(true)
+    setImportMsg("")
+    try {
+      const records = readLocalRecords().filter((p: any) => p && p.id && typeof p.title === "string")
+      // Al migrar se funde el duplicado: por titulo se queda el registro
+      // con mas contenido; el cascaron vacio pierde contra el real.
+      const byTitle = new Map<string, any>()
+      for (const r of records) {
+        const key = r.title.trim().toLowerCase()
+        const prev = byTitle.get(key)
+        if (!prev || projectScore(r) > projectScore(prev)) byTitle.set(key, r)
+      }
+      const unique = Array.from(byTitle.values())
+      let okCount = 0
+      for (const record of unique) {
+        const res = await fetch("/api/projects", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ record }),
+        })
+        const data = await res.json().catch(() => null)
+        if (res.ok && data?.ok) okCount++
+        else throw new Error(data?.detail || `Supabase respondió ${res.status}`)
+      }
+      try {
+        localStorage.setItem("video_ia_migrated", "1")
+      } catch {}
+      setImportMsg(`${okCount} proyecto(s) subidos a Supabase. Ya viven en la base, no en este navegador.`)
+      await loadCloud()
+    } catch (e) {
+      setImportMsg(e instanceof Error ? `No se pudo migrar: ${e.message}` : "No se pudo migrar")
+    } finally {
+      setImporting(false)
+    }
+  }
 
   const handleCreateProject = async () => {
     if (!newTitle.trim()) return
-    let newId = Date.now().toString()
-
-    try {
-      const created = await apiCreateProject({ title: newTitle, genre: newGenre || "Sin género" })
-      if (created && created.id) {
-        newId = created.id.toString()
-      }
-    } catch (e) {
-      console.warn("Could not save to backend API, saving locally:", e)
-    }
-
-    const newProject: Project = {
+    const newId = Date.now().toString()
+    const record = {
       id: newId,
       title: newTitle,
       genre: newGenre || "Sin género",
+      duration: "corto",
+      status: "draft",
+      createdAt: new Date().toISOString(),
+      logline: "",
+      continuity_bible: "",
+      gate_mode: "ask",
+      script: "",
+      scenes: [] as any[],
+      characters: [] as any[],
+      locations: [] as any[],
+      director_chat: [] as any[],
+      node_positions: {} as Record<string, unknown>,
+    }
+    // La base manda: se crea en Supabase; la copia local queda de respaldo
+    // y ya no aplasta los registros completos de los demas proyectos.
+    try {
+      await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ record }),
+      })
+    } catch {}
+    try {
+      const records = readLocalRecords()
+      records.unshift(record)
+      localStorage.setItem("video_ia_projects", JSON.stringify(records))
+    } catch {}
+
+    const newProject: Project = {
+      id: newId,
+      title: record.title,
+      genre: record.genre,
       duration: "0 min",
       status: "draft",
-      createdAt: new Date().toISOString().split("T")[0],
+      createdAt: record.createdAt.split("T")[0],
       scenes: 0,
       characters: 0,
     }
-    const updated = [newProject, ...projects]
-    setProjects(updated)
-    try {
-      localStorage.setItem("video_ia_projects", JSON.stringify(updated))
-    } catch {}
-
+    setProjects([newProject, ...projects])
     setNewTitle("")
     setNewGenre("")
     setShowNewProject(false)
-
-    setTimeout(() => {
-      router.push(`/projects/${newId}`)
-    }, 0)
+    router.push(`/projects/${newId}`)
   }
 
   const handleDeleteProject = async (id: string) => {
     try {
-      await apiDeleteProject(id)
-    } catch (e) {}
-
-    const updated = projects.filter((p) => p.id !== id)
-    setProjects(updated)
-    try {
-      localStorage.setItem("video_ia_projects", JSON.stringify(updated))
+      await fetch(`/api/projects/${id}`, { method: "DELETE" })
     } catch {}
+    try {
+      const records = readLocalRecords().filter((p: any) => String(p.id) !== String(id))
+      localStorage.setItem("video_ia_projects", JSON.stringify(records))
+    } catch {}
+    setProjects(projects.filter((p) => p.id !== id))
   }
 
   return (
@@ -199,13 +283,25 @@ export default function ProjectsPage() {
                 <h1 className="text-xl font-bold text-white">Mis Proyectos</h1>
               </div>
             </div>
-            <button
-              onClick={() => setShowNewProject(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-lg transition-colors"
-            >
-              <Plus className="h-4 w-4" />
-              Nuevo Proyecto
-            </button>
+            <div className="flex items-center gap-2">
+              {localPending > 0 && (
+                <button
+                  onClick={handleImport}
+                  disabled={importing}
+                  className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-700 text-white rounded-lg transition-colors"
+                >
+                  <Upload className="h-4 w-4" />
+                  {importing ? "Subiendo..." : `Subir mis proyectos a Supabase (${localPending})`}
+                </button>
+              )}
+              <button
+                onClick={() => setShowNewProject(true)}
+                className="flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-lg transition-colors"
+              >
+                <Plus className="h-4 w-4" />
+                Nuevo Proyecto
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -268,6 +364,13 @@ export default function ProjectsPage() {
             </div>
           </div>
         )}
+
+        <div className="flex items-center gap-3 mb-4 text-xs">
+          <span className={`px-2 py-1 rounded-md ${cloudMode ? "bg-emerald-600/20 text-emerald-300" : "bg-amber-600/20 text-amber-300"}`}>
+            {cloudMode ? "Fuente: Supabase — tus proyectos viven en la base" : "Fuente: este navegador — aún sin conexión a la base"}
+          </span>
+          {importMsg && <span className="text-slate-300">{importMsg}</span>}
+        </div>
 
         {/* Stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">

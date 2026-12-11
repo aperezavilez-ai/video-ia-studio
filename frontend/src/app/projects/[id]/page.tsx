@@ -200,98 +200,62 @@ export default function ProjectStudioPanel() {
   panRefState.current = pan
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem("video_ia_projects")
-      if (!stored) {
+    let cancelled = false
+
+    const populate = (found: any) => {
+
+    }
+
+    const loadLocal = () => {
+      try {
+        const stored = localStorage.getItem("video_ia_projects")
+        if (!stored) {
+          setNotFound(true)
+          setLoaded(true)
+          return
+        }
+        const parsed = JSON.parse(stored)
+        const found = Array.isArray(parsed)
+          ? parsed.find((p: any) => String(p.id) === String(projectId))
+          : null
+        if (!found) {
+          setNotFound(true)
+          setLoaded(true)
+          return
+        }
+        populate(found)
+      } catch {
         setNotFound(true)
         setLoaded(true)
-        return
       }
-      const parsed = JSON.parse(stored)
-      const found = Array.isArray(parsed)
-        ? parsed.find((p: any) => String(p.id) === String(projectId))
-        : null
-      if (!found) {
-        setNotFound(true)
-        setLoaded(true)
-        return
-      }
-      setProjectTitle(found.title || "Proyecto sin título")
-      setProjectGenre(found.genre || "")
-      setLogline(found.logline || "")
-      setContinuityBible(found.continuity_bible || "")
-      if (found.gate_mode === "auto" || found.gate_mode === "ask") setGateMode(found.gate_mode)
-      if (typeof found.script === "string") setScriptText(found.script)
-      if (found.node_positions && typeof found.node_positions === "object") {
-        setPositions(found.node_positions)
-      }
-      if (Array.isArray(found.director_chat)) {
-        setChatMessages(
-          found.director_chat
-            .filter((m: any) => m && typeof m.content === "string")
-            .map((m: any) => ({
-              role: m.role === "user" || m.role === "system" ? m.role : "assistant",
-              content: m.content,
-            })),
-        )
-      }
-      const mappedScenes: Scene[] = Array.isArray(found.scenes)
-        ? found.scenes.map((s: any, idx: number) => ({
-            id: String(s.id || `s${idx + 1}`),
-            number: Number(s.number || idx + 1),
-            title: s.title || `Clip ${idx + 1}`,
-            prompt: s.prompt || "",
-            status: s.status || "pending",
-            approved: Boolean(s.approved),
-            durationSec: Number(s.durationSec || s.duration_sec || 6),
-            slugline: s.slugline,
-            location: s.location,
-            time_of_day: s.time_of_day,
-            summary: s.summary,
-            action: s.action,
-            characters_present: s.characters_present || [],
-            dialogues: s.dialogues || [],
-            camera: s.camera,
-            visual_intention: s.visual_intention,
-            verbal_intention: s.verbal_intention,
-            wardrobe_continuity: s.wardrobe_continuity,
-            continuity_in: s.continuity_in,
-            continuity_out: s.continuity_out,
-            mood: s.mood,
-            production_script: s.production_script,
-          }))
-        : []
-      setScenes(mappedScenes)
-      if (mappedScenes[0]) setSelection({ kind: "clip", id: mappedScenes[0].id })
-      if (Array.isArray(found.characters)) {
-        setCharacters(
-          found.characters.map((c: any, idx: number) => ({
-            id: String(c.id || `c${idx + 1}`),
-            name: c.name || `Personaje ${idx + 1}`,
-            role: c.role || "",
-            prompt: c.prompt || "",
-            appearance: c.appearance,
-            wardrobe: c.wardrobe,
-            voice_type: c.voice_type,
-            image: c.image || c.image_url || c.photo || c.avatar || "",
-          })),
-        )
-      }
-      if (Array.isArray(found.locations)) {
-        setLocations(
-          found.locations.map((l: any) => ({
-            name: l.name || "Locación",
-            time_of_day: l.time_of_day,
-            description: l.description,
-            lighting: l.lighting,
-            atmosphere: l.atmosphere,
-          })),
-        )
-      }
-      setLoaded(true)
-    } catch {
-      setNotFound(true)
-      setLoaded(true)
+    }
+
+    // Fuente principal: Supabase. Si la base no responde o el proyecto aun
+    // no migro, se cae a la copia de este navegador.
+    ;(async () => {
+      try {
+        const res = await fetch(`/api/projects/${projectId}`, { cache: "no-store" })
+        const data = await res.json().catch(() => null)
+        if (!cancelled && res.ok && data?.ok && data.record) {
+          try {
+            const stored = localStorage.getItem("video_ia_projects")
+            const arr = stored ? JSON.parse(stored) : []
+            if (Array.isArray(arr)) {
+              const ix = arr.findIndex((p: any) => String(p.id) === String(projectId))
+              if (ix >= 0) arr[ix] = data.record
+              else arr.unshift(data.record)
+              localStorage.setItem("video_ia_projects", JSON.stringify(arr))
+            }
+          } catch {}
+          populate(data.record)
+          return
+        }
+      } catch {}
+      if (!cancelled) loadLocal()
+    })()
+
+    return () => {
+      cancelled = true
     }
   }, [projectId])
 
@@ -339,6 +303,7 @@ export default function ProjectStudioPanel() {
   }
 
   const writeRecord = (patch: Record<string, unknown>) => {
+    let merged: any = null
     try {
       const stored = localStorage.getItem("video_ia_projects")
       const projects = stored ? JSON.parse(stored) : []
@@ -346,11 +311,22 @@ export default function ProjectStudioPanel() {
         const idx = projects.findIndex((p: any) => String(p.id) === String(projectId))
         if (idx >= 0) {
           projects[idx] = { ...projects[idx], ...patch }
+          merged = projects[idx]
           localStorage.setItem("video_ia_projects", JSON.stringify(projects))
         }
       }
     } catch (e) {
       console.warn("No se pudo guardar localmente", e)
+    }
+    // La base es la fuente: cada guardado sube el registro completo.
+    // Si Supabase no responde, la copia local queda y se reintenta al
+    // siguiente guardado; nada se pierde en silencio en la UI.
+    if (merged) {
+      void fetch(`/api/projects/${projectId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ record: merged }),
+      }).catch(() => {})
     }
   }
 
@@ -705,8 +681,8 @@ export default function ProjectStudioPanel() {
           <Film className="h-12 w-12 text-slate-700" />
           <p className="text-slate-300 font-medium">Este proyecto no está guardado en este navegador.</p>
           <p className="text-slate-500 text-sm max-w-md">
-            Por ahora los proyectos viven en este navegador; la fase de Supabase los hará visibles desde
-            cualquier equipo.
+            No aparece en Supabase ni en este navegador. Si es un proyecto anterior a la migración,
+            súbelo desde la lista de proyectos.
           </p>
           <button
             onClick={() => router.push("/projects")}
