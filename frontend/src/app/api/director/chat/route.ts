@@ -15,7 +15,9 @@ type ChatMessage = { role: string; content: string }
 function meaiConfig() {
   const baseUrl = (process.env.MEAI_BASE_URL || "https://api.meai.cloud/v1").replace(/\/$/, "")
   const apiKey = process.env.MEAI_API_KEY || ""
-  const model = process.env.MEAI_CHAT_MODEL || process.env.MEAI_MODEL || "deepseek-v4-pro"
+  // El Director usa el modelo rapido: heredar MEAI_MODEL (claude) lo dejaba
+  // colgado en ME AI. MEAI_CHAT_MODEL puede fijar otro si se quiere.
+  const model = process.env.MEAI_CHAT_MODEL || "deepseek-v4-pro"
   return { baseUrl, apiKey, model }
 }
 
@@ -44,7 +46,7 @@ async function callMeai(
       }),
     })
     const detail = await response.text()
-    if (!response.ok) throw new Error(`ME AI respondio ${response.status}`)
+    if (!response.ok) throw new Error(`ME AI respondio ${response.status}: ${detail.slice(0, 200)}`)
     return JSON.parse(detail)
   } finally {
     clearTimeout(timer)
@@ -182,10 +184,20 @@ export async function POST(req: NextRequest) {
       payload = await callMeai(baseUrl, apiKey, model, convo, true)
     } catch {
       // El modelo no acepto herramientas: se conversa como antes, sin ejecutar.
-      payload = await callMeai(baseUrl, apiKey, model, convo, false).catch(() => null)
+      let secondError = ""
+      payload = await callMeai(baseUrl, apiKey, model, convo, false).catch((e) => {
+        secondError = e instanceof Error ? e.message : "error de red"
+        return null
+      })
       if (!payload) {
         return NextResponse.json(
-          { ok: false, detail: "El Director no respondió a tiempo (timeout de ME AI)." },
+          {
+            ok: false,
+            detail:
+              secondError === "AbortError" || secondError.includes("abort")
+                ? "ME AI tardo mas de 25 s en responder."
+                : `ME AI no respondio: ${secondError}`,
+          },
           { status: 502 },
         )
       }

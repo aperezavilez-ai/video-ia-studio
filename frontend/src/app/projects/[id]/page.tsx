@@ -191,6 +191,24 @@ export default function ProjectStudioPanel() {
   const nodeRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const canvasRef = useRef<HTMLElement | null>(null)
   const autoFitDone = useRef(false)
+  const putInFlight = useRef(false)
+  const putPending = useRef<any>(null)
+  const flushPut = () => {
+    if (putInFlight.current || !putPending.current) return
+    const rec = putPending.current
+    putPending.current = null
+    putInFlight.current = true
+    fetch(`/api/projects/${projectId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ record: rec }),
+    })
+      .catch(() => {})
+      .finally(() => {
+        putInFlight.current = false
+        flushPut()
+      })
+  }
   const dragRef = useRef<{ id: string; startX: number; startY: number; orig: Pos } | null>(null)
   const panRef = useRef<{ startX: number; startY: number; orig: Pos } | null>(null)
   const positionsRef = useRef<Record<string, Pos>>({})
@@ -391,13 +409,12 @@ export default function ProjectStudioPanel() {
     } catch (e) {
       console.warn("No se pudo guardar localmente", e)
     }
-    // La base es la fuente: cada guardado sube el registro completo.
+    // La base es la fuente: cada guardado sube el registro completo, EN SERIE
+    // (un solo PUT en vuelo; si llegan mas cambios, viaja el ultimo registro).
+    // Dos PUT cruzados duplicaban los hijos en la base.
     if (merged) {
-      void fetch(`/api/projects/${projectId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ record: merged }),
-      }).catch(() => {})
+      putPending.current = merged
+      flushPut()
     }
   }
 

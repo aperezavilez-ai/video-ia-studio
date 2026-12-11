@@ -84,7 +84,21 @@ function locationRow(l: AnyRec, i: number) {
   }
 }
 
-export function rowsToRecord(p: AnyRec, scenes: AnyRec[], chars: AnyRec[], locs: AnyRec[]) {
+export function rowsToRecord(p: AnyRec, rawScenes: AnyRec[], rawChars: AnyRec[], rawLocs: AnyRec[]) {
+  // Blindaje contra filas duplicadas: si dos guardados se cruzaron en el
+  // servidor, cada hijo cuenta una sola vez (por su client_id).
+  const dedupe = (rows: AnyRec[], key: (r: AnyRec) => string) => {
+    const seen = new Set<string>()
+    return rows.filter((r) => {
+      const k = key(r)
+      if (!k || seen.has(k)) return false
+      seen.add(k)
+      return true
+    })
+  }
+  const scenes = dedupe(rawScenes, (r) => String(r.client_id || ""))
+  const chars = dedupe(rawChars, (r) => String(r.client_id || ""))
+  const locs = dedupe(rawLocs, (r) => `${r.name || ""}|${r.time_of_day || ""}`)
   return {
     id: p.client_id,
     title: p.title,
