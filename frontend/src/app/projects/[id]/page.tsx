@@ -203,7 +203,79 @@ export default function ProjectStudioPanel() {
     let cancelled = false
 
     const populate = (found: any) => {
-
+      setProjectTitle(found.title || "Proyecto sin título")
+      setProjectGenre(found.genre || "")
+      setLogline(found.logline || "")
+      setContinuityBible(found.continuity_bible || "")
+      if (found.gate_mode === "auto" || found.gate_mode === "ask") setGateMode(found.gate_mode)
+      if (typeof found.script === "string") setScriptText(found.script)
+      if (found.node_positions && typeof found.node_positions === "object") {
+        setPositions(found.node_positions)
+      }
+      if (Array.isArray(found.director_chat)) {
+        setChatMessages(
+          found.director_chat
+            .filter((m: any) => m && typeof m.content === "string")
+            .map((m: any) => ({
+              role: m.role === "user" || m.role === "system" ? m.role : "assistant",
+              content: m.content,
+            })),
+        )
+      }
+      const mappedScenes: Scene[] = Array.isArray(found.scenes)
+        ? found.scenes.map((s: any, idx: number) => ({
+            id: String(s.id || `s${idx + 1}`),
+            number: Number(s.number || idx + 1),
+            title: s.title || `Clip ${idx + 1}`,
+            prompt: s.prompt || "",
+            status: s.status || "pending",
+            approved: Boolean(s.approved),
+            durationSec: Number(s.durationSec || s.duration_sec || 6),
+            slugline: s.slugline,
+            location: s.location,
+            time_of_day: s.time_of_day,
+            summary: s.summary,
+            action: s.action,
+            characters_present: s.characters_present || [],
+            dialogues: s.dialogues || [],
+            camera: s.camera,
+            visual_intention: s.visual_intention,
+            verbal_intention: s.verbal_intention,
+            wardrobe_continuity: s.wardrobe_continuity,
+            continuity_in: s.continuity_in,
+            continuity_out: s.continuity_out,
+            mood: s.mood,
+            production_script: s.production_script,
+          }))
+        : []
+      setScenes(mappedScenes)
+      if (mappedScenes[0]) setSelection({ kind: "clip", id: mappedScenes[0].id })
+      if (Array.isArray(found.characters)) {
+        setCharacters(
+          found.characters.map((c: any, idx: number) => ({
+            id: String(c.id || `c${idx + 1}`),
+            name: c.name || `Personaje ${idx + 1}`,
+            role: c.role || "",
+            prompt: c.prompt || "",
+            appearance: c.appearance,
+            wardrobe: c.wardrobe,
+            voice_type: c.voice_type,
+            image: c.image || c.image_url || c.photo || c.avatar || "",
+          })),
+        )
+      }
+      if (Array.isArray(found.locations)) {
+        setLocations(
+          found.locations.map((l: any) => ({
+            name: l.name || "Locación",
+            time_of_day: l.time_of_day,
+            description: l.description,
+            lighting: l.lighting,
+            atmosphere: l.atmosphere,
+          })),
+        )
+      }
+      setLoaded(true)
     }
 
     const loadLocal = () => {
@@ -319,8 +391,6 @@ export default function ProjectStudioPanel() {
       console.warn("No se pudo guardar localmente", e)
     }
     // La base es la fuente: cada guardado sube el registro completo.
-    // Si Supabase no responde, la copia local queda y se reintenta al
-    // siguiente guardado; nada se pierde en silencio en la UI.
     if (merged) {
       void fetch(`/api/projects/${projectId}`, {
         method: "PUT",

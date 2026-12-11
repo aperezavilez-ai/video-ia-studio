@@ -95,3 +95,11 @@ alter table video_ia_studio.scenes enable row level security;
 alter table video_ia_studio.characters enable row level security;
 alter table video_ia_studio.locations enable row level security;
 alter table video_ia_studio.render_jobs enable row level security;
+
+-- Permisos para los roles de la API (sin esto: 403 permission denied for schema).
+-- El RLS sigue cerrado: sin politicas, anon/authenticated no ven datos;
+-- solo service_role (servidor) lee y escribe saltando el RLS.
+grant usage on schema video_ia_studio to anon, authenticated, service_role;
+grant all on all tables in schema video_ia_studio to anon, authenticated, service_role;
+grant all on all sequences in schema video_ia_studio to anon, authenticated, service_role;
+alter default privileges in schema video_ia_studio grant all on tables to anon, authenticated, service_role;
