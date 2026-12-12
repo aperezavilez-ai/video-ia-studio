@@ -4,6 +4,7 @@ import {
   summarizeAction,
   type DirectorAction,
 } from "@/lib/director-skills"
+import { callMeaiChain, meaiApiKey } from "@/lib/meai"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -11,41 +12,10 @@ export const maxDuration = 60
 
 type ChatMessage = { role: string; content: string }
 
-function meaiConfig() {
-  const baseUrl = (process.env.MEAI_BASE_URL || "https://api.meai.cloud/v1").replace(/\/$/, "")
-  const apiKey = process.env.MEAI_API_KEY || ""
-  // El Director usa el modelo rapido: heredar MEAI_MODEL (claude) lo dejaba
-  // colgado en ME AI. MEAI_CHAT_MODEL puede fijar otro si se quiere.
-  const model = process.env.MEAI_CHAT_MODEL || "deepseek-v4-pro"
-  return { baseUrl, apiKey, model }
-}
-
-async function callMeai(
-  baseUrl: string,
-  apiKey: string,
-  model: string,
-  messages: unknown[],
-  maxTokens = 1800,
-  timeoutMs = 50_000,
-): Promise<any> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({ model, temperature: 0.4, max_tokens: maxTokens, messages }),
-    })
-    const detail = await response.text()
-    if (!response.ok) throw new Error(`ME AI respondio ${response.status}: ${detail.slice(0, 200)}`)
-    return JSON.parse(detail)
-  } finally {
-    clearTimeout(timer)
-  }
+const str = (v: unknown, max = 2000): string | undefined => {
+  if (typeof v !== "string") return undefined
+  const t = v.trim()
+  return t ? t.slice(0, max) : undefined
 }
 
 // Contexto COMPACTO para el Director: con el guion completo por clip el
@@ -82,12 +52,6 @@ function compactProject(project: any) {
     personajes: characters,
     locaciones: locations,
   }
-}
-
-const str = (v: unknown, max = 2000): string | undefined => {
-  if (typeof v !== "string") return undefined
-  const t = v.trim()
-  return t ? t.slice(0, max) : undefined
 }
 
 // Valida una accion del protocolo contra el estado real del proyecto.
@@ -210,9 +174,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
     const messages: ChatMessage[] = Array.isArray(body?.messages) ? body.messages : []
     const project = body?.project || {}
-    const { baseUrl, apiKey, model } = meaiConfig()
 
-    if (!apiKey) {
+    if (!meaiApiKey()) {
       return NextResponse.json(
         { ok: false, detail: "ME AI no está configurado en el servidor (falta la variable MEAI_API_KEY)." },
         { status: 503 },
@@ -237,68 +200,33 @@ export async function POST(req: NextRequest) {
     ]
 
     const startedAt = Date.now()
-    let payload: any
+    let content = ""
     try {
-      payload = await callMeai(baseUrl, apiKey, model, convo)
+      const result = await callMeaiChain({
+        purpose: "chat",
+        messages: convo,
+        temperature: 0.4,
+        maxTokens: 1800,
+        budgetMs: 50_000,
+        attemptMs: 20_000,
+      })
+      content = result.payload?.choices?.[0]?.message?.content || ""
     } catch (e) {
       const msg = e instanceof Error ? e.message : "error de red"
       return NextResponse.json(
         {
           ok: false,
-          detail: msg.includes("abort")
-            ? "ME AI no entrego respuesta en 50 s (el proveedor esta lento hoy). Tu mensaje quedo guardado: reintenta en un momento."
-            : `ME AI no respondio: ${msg}`,
+          detail: `${msg}. Tu mensaje quedo guardado: reintenta en un momento.`,
         },
         { status: 502 },
       )
-    }
-
-    let message = payload?.choices?.[0]?.message || {}
-    let content = typeof message.content === "string" ? message.content : ""
-
-    // Respuesta vacia (el modelo se quedo en su razonamiento interno):
-    // un reintento corto pidiendo la respuesta final, con diagnostico si repite.
-    if (!content.trim()) {
-      const finish = payload?.choices?.[0]?.finish_reason || "?"
-      const reasoningLen = typeof message.reasoning_content === "string" ? message.reasoning_content.length : 0
-      const remaining = 57_000 - (Date.now() - startedAt)
-      try {
-        const retry = await callMeai(
-          baseUrl,
-          apiKey,
-          model,
-          [
-            ...convo,
-            {
-              role: "system",
-              content:
-                "Tu respuesta anterior llego vacia. Entrega AHORA tu respuesta final en espanol, breve, y el bloque de acciones si ejecutas cambios.",
-            },
-          ],
-          1500,
-          Math.max(8_000, remaining),
-        )
-        message = retry?.choices?.[0]?.message || {}
-        content = typeof message.content === "string" ? message.content : ""
-      } catch {
-        // Se responde con el diagnostico del primer intento.
-      }
-      if (!content.trim()) {
-        return NextResponse.json(
-          {
-            ok: false,
-            detail: `ME AI devolvio una respuesta vacia (finish_reason: ${finish}, razonamiento interno: ${reasoningLen} caracteres). Es el proveedor, no tu mensaje: intenta de nuevo en un momento.`,
-          },
-          { status: 502 },
-        )
-      }
     }
 
     let extracted = extractActions(content, project)
 
     // Cumplimiento del protocolo: si el autor pidio un cambio y la respuesta
     // llego sin bloque de acciones, el cambio NO ocurrio aunque el texto lo
-    // afirme. Una llamada mas exige el bloque (o la negacion explicita).
+    // afirme. Una llamada mas (por la cadena) exige el bloque o la negacion.
     const lastUser = [...messages].reverse().find((m) => m?.role === "user")?.content || ""
     const pideCambio =
       /\b(aprueba|aprob|desaprueba|quita|edita|cambia|ajusta|modifica|crea|agrega|anade|actualiza|borra|elimina)\b/i.test(
@@ -308,11 +236,9 @@ export async function POST(req: NextRequest) {
       const remaining = 57_000 - (Date.now() - startedAt)
       if (remaining > 8_000) {
         try {
-          const follow = await callMeai(
-            baseUrl,
-            apiKey,
-            model,
-            [
+          const follow = await callMeaiChain({
+            purpose: "chat",
+            messages: [
               ...convo,
               { role: "assistant", content },
               {
@@ -321,13 +247,12 @@ export async function POST(req: NextRequest) {
                   "Tu respuesta no incluyo el bloque de acciones, asi que el cambio NO se ejecuto. Si de verdad corresponde ejecutar el cambio que el autor pidio, responde SOLO con el bloque de acciones en el formato del protocolo, sin ningun otro texto. Si no ejecutaste ningun cambio, responde solo: SIN_ACCIONES",
               },
             ],
-            900,
-            remaining,
-          )
-          const followContent =
-            typeof follow?.choices?.[0]?.message?.content === "string"
-              ? follow.choices[0].message.content
-              : ""
+            temperature: 0.2,
+            maxTokens: 900,
+            budgetMs: remaining,
+            attemptMs: 15_000,
+          })
+          const followContent = follow.payload?.choices?.[0]?.message?.content || ""
           if (followContent && !followContent.includes("SIN_ACCIONES")) {
             const again = extractActions(followContent, project)
             if (again.actions.length) extracted = { text: extracted.text, actions: again.actions }

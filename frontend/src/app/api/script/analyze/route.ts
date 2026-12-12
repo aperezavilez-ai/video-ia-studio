@@ -7,6 +7,7 @@ import {
   type ScriptAnalysisResult,
   type ScriptClip,
 } from "@/lib/script-analysis"
+import { callMeaiChain, meaiApiKey } from "@/lib/meai"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -14,15 +15,6 @@ export const maxDuration = 60
 
 function jsonError(detail: string, status = 500) {
   return NextResponse.json({ ok: false, detail }, { status })
-}
-
-function meaiConfig() {
-  const baseUrl = (process.env.MEAI_BASE_URL || "https://api.meai.cloud/v1").replace(/\/$/, "")
-  const apiKey = process.env.MEAI_API_KEY || ""
-  // Modelo rápido para no exceder timeout de Vercel (60s)
-  const model =
-    process.env.MEAI_ANALYZE_MODEL || process.env.MEAI_MODEL || "deepseek-v4-pro"
-  return { baseUrl, apiKey, model }
 }
 
 function mergeEnrichment(base: ScriptAnalysisResult, enriched: ScriptAnalysisResult): ScriptAnalysisResult {
@@ -65,8 +57,7 @@ function mergeEnrichment(base: ScriptAnalysisResult, enriched: ScriptAnalysisRes
 }
 
 async function enrichWithMeai(base: ScriptAnalysisResult): Promise<ScriptAnalysisResult> {
-  const { baseUrl, apiKey, model } = meaiConfig()
-  if (!apiKey) return base
+  if (!meaiApiKey()) return base
 
   const compactClips = base.clips.slice(0, 16).map((c) => ({
     number: c.number,
@@ -77,52 +68,34 @@ async function enrichWithMeai(base: ScriptAnalysisResult): Promise<ScriptAnalysi
     dialogues: c.dialogues.slice(0, 4),
   }))
 
-  const controller = new AbortController()
-  // Corto a propósito: Vercel corta a ~60s; si la IA no llega, devolvemos clips heurísticos
-  const timer = setTimeout(() => controller.abort(), 25_000)
-
   try {
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        messages: [
-          { role: "system", content: SCRIPT_ENRICH_SYSTEM_PROMPT },
-          {
-            role: "user",
-            content: JSON.stringify({
-              title: base.title,
-              genre: base.genre,
-              clips: compactClips,
-              known_characters: base.characters.map((c) => c.name),
-            }),
-          },
-        ],
-      }),
+    // Cadena de respaldo: si un modelo esta degradado, el siguiente enriquece.
+    // Si ninguno responde, se devuelve la base heuristica, como siempre.
+    const result = await callMeaiChain({
+      purpose: "analyze",
+      temperature: 0.2,
+      budgetMs: 50_000,
+      attemptMs: 20_000,
+      messages: [
+        { role: "system", content: SCRIPT_ENRICH_SYSTEM_PROMPT },
+        {
+          role: "user",
+          content: JSON.stringify({
+            title: base.title,
+            genre: base.genre,
+            clips: compactClips,
+            known_characters: base.characters.map((c) => c.name),
+          }),
+        },
+      ],
     })
-
-    const detail = await response.text()
-    if (!response.ok) {
-      console.warn("[script/analyze] enrich failed", response.status, detail.slice(0, 200))
-      return base
-    }
-
-    const payload = JSON.parse(detail)
-    const content = payload?.choices?.[0]?.message?.content
+    const content = result.payload?.choices?.[0]?.message?.content
     if (!content) return base
     const enriched = safeParseAnalysisJson(content)
-    return mergeEnrichment(base, enriched)
+    return enriched ? mergeEnrichment(base, enriched) : base
   } catch (error) {
-    console.warn("[script/analyze] enrich timeout/fallback", error)
+    console.warn("[script/analyze] enrich sin respuesta util, se usa la base heuristica", error)
     return base
-  } finally {
-    clearTimeout(timer)
   }
 }
 
