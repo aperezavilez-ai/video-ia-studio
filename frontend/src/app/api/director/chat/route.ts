@@ -26,7 +26,7 @@ async function callMeai(
   model: string,
   messages: unknown[],
   maxTokens = 1800,
-  timeoutMs = 35_000,
+  timeoutMs = 50_000,
 ): Promise<any> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -236,6 +236,7 @@ export async function POST(req: NextRequest) {
         .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) })),
     ]
 
+    const startedAt = Date.now()
     let payload: any
     try {
       payload = await callMeai(baseUrl, apiKey, model, convo)
@@ -245,7 +246,7 @@ export async function POST(req: NextRequest) {
         {
           ok: false,
           detail: msg.includes("abort")
-            ? "ME AI tardo mas de 35 s en responder."
+            ? "ME AI no entrego respuesta en 50 s (el proveedor esta lento hoy). Tu mensaje quedo guardado: reintenta en un momento."
             : `ME AI no respondio: ${msg}`,
         },
         { status: 502 },
@@ -260,6 +261,7 @@ export async function POST(req: NextRequest) {
     if (!content.trim()) {
       const finish = payload?.choices?.[0]?.finish_reason || "?"
       const reasoningLen = typeof message.reasoning_content === "string" ? message.reasoning_content.length : 0
+      const remaining = 57_000 - (Date.now() - startedAt)
       try {
         const retry = await callMeai(
           baseUrl,
@@ -274,7 +276,7 @@ export async function POST(req: NextRequest) {
             },
           ],
           1500,
-          20_000,
+          Math.max(8_000, remaining),
         )
         message = retry?.choices?.[0]?.message || {}
         content = typeof message.content === "string" ? message.content : ""
