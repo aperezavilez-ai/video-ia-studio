@@ -294,7 +294,51 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const { text, actions } = extractActions(content, project)
+    let extracted = extractActions(content, project)
+
+    // Cumplimiento del protocolo: si el autor pidio un cambio y la respuesta
+    // llego sin bloque de acciones, el cambio NO ocurrio aunque el texto lo
+    // afirme. Una llamada mas exige el bloque (o la negacion explicita).
+    const lastUser = [...messages].reverse().find((m) => m?.role === "user")?.content || ""
+    const pideCambio =
+      /\b(aprueba|aprob|desaprueba|quita|edita|cambia|ajusta|modifica|crea|agrega|anade|actualiza|borra|elimina)\b/i.test(
+        lastUser,
+      )
+    if (!extracted.actions.length && pideCambio) {
+      const remaining = 57_000 - (Date.now() - startedAt)
+      if (remaining > 8_000) {
+        try {
+          const follow = await callMeai(
+            baseUrl,
+            apiKey,
+            model,
+            [
+              ...convo,
+              { role: "assistant", content },
+              {
+                role: "system",
+                content:
+                  "Tu respuesta no incluyo el bloque de acciones, asi que el cambio NO se ejecuto. Si de verdad corresponde ejecutar el cambio que el autor pidio, responde SOLO con el bloque de acciones en el formato del protocolo, sin ningun otro texto. Si no ejecutaste ningun cambio, responde solo: SIN_ACCIONES",
+              },
+            ],
+            900,
+            remaining,
+          )
+          const followContent =
+            typeof follow?.choices?.[0]?.message?.content === "string"
+              ? follow.choices[0].message.content
+              : ""
+          if (followContent && !followContent.includes("SIN_ACCIONES")) {
+            const again = extractActions(followContent, project)
+            if (again.actions.length) extracted = { text: extracted.text, actions: again.actions }
+          }
+        } catch {
+          // Sin bloque no hay ejecucion: la respuesta vale como conversacion.
+        }
+      }
+    }
+
+    const { text, actions } = extracted
     const reply =
       text ||
       (actions.length

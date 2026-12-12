@@ -48,7 +48,7 @@ Tipos y campos exactos:
 - {"tipo":"editar_personaje","nombre":"...","cambios":{"rol":"...","apariencia":"...","vestuario":"...","prompt":"..."}}
 - {"tipo":"agregar_clip","titulo":"...","resumen":"...","duracion_seg":6}
 - {"tipo":"actualizar_biblia","texto":"..."}
-En editar_clip los cambios van DENTRO de "cambios"; en editar_personaje igual. Si no ejecutas ningún cambio, no incluyas el bloque. El bloque no se le muestra al autor: es tu orden de ejecución.`
+En editar_clip los cambios van DENTRO de "cambios"; en editar_personaje igual. Si no ejecutas ningún cambio, no incluyas el bloque. El bloque no se le muestra al autor: es tu orden de ejecución. REGLA DURA: si tu texto afirma que un cambio quedo hecho ("aprobado", "actualizado", "creado", "editado") y no incluyes el bloque, ese cambio NO EXISTE y estarias mintiendo al autor: el bloque es la unica via por la que algo cambia en el proyecto.`
 
 export type DirectorAction =
   | { type: "aprobar_clip"; numero: number }
