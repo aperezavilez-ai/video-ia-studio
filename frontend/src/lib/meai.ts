@@ -24,10 +24,13 @@ const DEFAULT_CHAINS: Record<string, string[]> = {
 }
 
 export function modelChain(purpose: "chat" | "analyze"): string[] {
+  // Solo las variables de CADENA (en plural) mandan. Las viejas de un solo
+  // modelo (MEAI_CHAT_MODEL / MEAI_ANALYZE_MODEL, de la era de un modelo)
+  // quedan inertes a proposito: una de ellas, olvidada en Vercel con el
+  // modelo degradado, colapsaba la cadena a ese unico modelo y el respaldo
+  // nunca corria. Eso paso en produccion el 2026-12-12.
   const env =
-    purpose === "chat"
-      ? process.env.MEAI_CHAT_MODELS || process.env.MEAI_CHAT_MODEL
-      : process.env.MEAI_ANALYZE_MODELS || process.env.MEAI_ANALYZE_MODEL
+    purpose === "chat" ? process.env.MEAI_CHAT_MODELS : process.env.MEAI_ANALYZE_MODELS
   if (env) {
     const list = env.split(",").map((m) => m.trim()).filter(Boolean)
     if (list.length) return list
