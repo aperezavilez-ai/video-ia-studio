@@ -900,7 +900,7 @@ export default function ProjectStudioPanel() {
       <header className="border-b border-white/[0.07] bg-[#0a0a0e]/90 backdrop-blur-md sticky top-0 z-40">
         <div className="px-4 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-sky-400 to-cyan-600 shadow-lg shadow-sky-950/60 ring-1 ring-white/20 shrink-0"><Film className="h-4 w-4 text-white" /></span>
+            <img src="/logo.svg" alt="Cinema IA Studio" className="h-8 w-8 rounded-lg shadow-lg shadow-sky-950/60 ring-1 ring-white/20 shrink-0" />
             <h1 className="text-[15px] font-semibold tracking-tight text-white leading-tight truncate">
               {projectTitle || "Estudio"}
             </h1>

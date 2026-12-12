@@ -279,7 +279,7 @@ export default function ProjectsPage() {
               </Link>
               <div className="h-6 w-px bg-slate-700" />
               <div className="flex items-center gap-3">
-                <Film className="h-6 w-6 text-cyan-400" />
+                <img src="/logo.svg" alt="Cinema IA Studio" className="h-7 w-7 rounded-md" />
                 <h1 className="text-xl font-bold text-white">Mis Proyectos</h1>
               </div>
             </div>

@@ -11,7 +11,7 @@ export default function Home() {
         <div className="container mx-auto px-4 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <Film className="h-8 w-8 text-cyan-400" />
+              <img src="/logo.svg" alt="Cinema IA Studio" className="h-9 w-9 rounded-lg" />
               <h1 className="text-2xl font-bold text-white">Video IA Studio</h1>
             </div>
             <Link
