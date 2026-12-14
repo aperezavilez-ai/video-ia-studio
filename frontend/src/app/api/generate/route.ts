@@ -87,6 +87,22 @@ export async function POST(req: NextRequest) {
 
 export async function GET(req: NextRequest) {
   try {
+    // ?project=<id>: el ultimo trabajo de cada clip del proyecto (el panel
+    // lo usa para mostrar que clips ya tienen video y en que estado van).
+    const projectId = req.nextUrl.searchParams.get("project") || ""
+    if (projectId) {
+      const rows = await sb(
+        `render_jobs?payload->>project_client_id=eq.${enc(projectId)}&select=*&order=created_at.desc&limit=200`,
+      )
+      const seen = new Set<string>()
+      const jobs = (Array.isArray(rows) ? rows : []).filter((j: any) => {
+        const k = String(j.scene_client_id || "")
+        if (!k || seen.has(k)) return false
+        seen.add(k)
+        return true
+      })
+      return NextResponse.json({ ok: true, jobs })
+    }
     const jobId = req.nextUrl.searchParams.get("job") || ""
     if (!jobId) {
       return NextResponse.json({ ok: false, detail: "Falta el id del trabajo" }, { status: 400 })

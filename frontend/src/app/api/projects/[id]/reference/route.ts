@@ -28,7 +28,15 @@ function fail(error: unknown) {
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    const form = await req.formData()
+    let form: FormData
+    try {
+      form = await req.formData()
+    } catch {
+      return NextResponse.json(
+        { ok: false, detail: "Se esperaba un formulario con la foto (multipart)" },
+        { status: 400 },
+      )
+    }
     const file = form.get("file")
     const characterId = String(form.get("characterId") || "")
     if (!(file instanceof File)) {

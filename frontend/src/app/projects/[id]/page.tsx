@@ -56,6 +56,8 @@ interface Scene {
   continuity_out?: string
   mood?: string
   production_script?: string
+  video_url?: string
+  job_status?: string
 }
 
 interface Character {
@@ -360,6 +362,39 @@ export default function ProjectStudioPanel() {
     if (box) box.scrollTop = box.scrollHeight
   }, [chatMessages, chatBusy])
 
+  // Produccion: al abrir el proyecto, el ultimo trabajo de cada clip dice
+  // si ya hay video y en que estado va (la cola render_jobs es el registro).
+  useEffect(() => {
+    if (!loaded || !projectId) return
+    let cancelled = false
+    ;(async () => {
+      try {
+        const res = await fetch(`/api/generate?project=${projectId}`)
+        const data = await res.json().catch(() => ({}))
+        if (cancelled || !data?.ok || !Array.isArray(data.jobs)) return
+        const byScene = new Map<string, any>()
+        for (const j of data.jobs) byScene.set(String(j.scene_client_id), j)
+        if (!byScene.size) return
+        setScenes((prev) =>
+          prev.map((s) => {
+            const j = byScene.get(String(s.id))
+            if (!j) return s
+            return {
+              ...s,
+              job_status: j.status,
+              video_url: j.status === "done" ? j.result?.video_url || s.video_url : s.video_url,
+            }
+          }),
+        )
+      } catch {
+        // Sin respuesta: el panel queda como esta.
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [loaded, projectId])
+
   // Zoom con rueda del raton, centrado en el cursor (como ComfyUI)
   useEffect(() => {
     const el = canvasRef.current
@@ -491,6 +526,40 @@ export default function ProjectStudioPanel() {
 
   // Compuerta (Fase 4): el servidor decide contra la base. Aqui solo se
   // pide; si el clip no esta aprobado y guardado, la ruta lo rechaza.
+  // Si pasa, el trabajo se despacha al motor (Fase 5) y se vigila aqui.
+  const watchJob = (jobId: string, scene: Scene) => {
+    let tries = 0
+    const tick = async () => {
+      tries++
+      try {
+        const res = await fetch(`/api/generate/status?job=${jobId}`)
+        const data = await res.json().catch(() => ({}))
+        const job = data?.job
+        if (job?.status === "done" && data.video_url) {
+          setScenes((prev) =>
+            prev.map((s) =>
+              s.id === scene.id ? { ...s, video_url: data.video_url, job_status: "done" } : s,
+            ),
+          )
+          setProduceMsg(`Clip ${scene.number} producido: el video ya esta en su inspector.`)
+          return
+        }
+        if (job?.status === "error") {
+          setScenes((prev) =>
+            prev.map((s) => (s.id === scene.id ? { ...s, job_status: "error" } : s)),
+          )
+          setProduceMsg(`Clip ${scene.number}: el motor marco error: ${job.result?.error || "sin detalle"}`)
+          return
+        }
+      } catch {
+        // Un fallo de red no mata la vigilancia; se reintenta.
+      }
+      if (tries < 60) setTimeout(tick, 12000)
+      else setProduceMsg(`Clip ${scene.number}: el motor sigue trabajando; recarga el panel para ver el resultado.`)
+    }
+    setTimeout(tick, 6000)
+  }
+
   const produceScene = async (scene: Scene): Promise<string | null> => {
     try {
       const res = await fetch("/api/generate", {
@@ -499,8 +568,30 @@ export default function ProjectStudioPanel() {
         body: JSON.stringify({ projectId, sceneId: scene.id }),
       })
       const data = await res.json().catch(() => ({}))
-      if (res.ok && data.ok) return null
-      return `Clip ${scene.number}: ${data.detail || `HTTP ${res.status}`}`
+      if (!res.ok || !data.ok || !data.job?.id) {
+        return `Clip ${scene.number}: ${data.detail || `HTTP ${res.status}`}`
+      }
+      const jobId = String(data.job.id)
+      setScenes((prev) =>
+        prev.map((s) => (s.id === scene.id ? { ...s, job_status: "queued" } : s)),
+      )
+      const dRes = await fetch("/api/generate/dispatch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jobId }),
+      })
+      const dData = await dRes.json().catch(() => ({}))
+      if (!dRes.ok || !dData.ok) {
+        return `Clip ${scene.number}: la compuerta lo acepto pero el despacho fallo: ${dData.detail || `HTTP ${dRes.status}`}`
+      }
+      if (dData.motor === "sin_configurar") {
+        return `Clip ${scene.number}: en la cola, pero el motor aun no esta conectado (falta MOTOR_BASE_URL en el servidor)`
+      }
+      setScenes((prev) =>
+        prev.map((s) => (s.id === scene.id ? { ...s, job_status: "running" } : s)),
+      )
+      watchJob(jobId, scene)
+      return null
     } catch {
       return `Clip ${scene.number}: sin respuesta del servidor`
     }
@@ -514,7 +605,7 @@ export default function ProjectStudioPanel() {
     setProduceMsg(
       err
         ? err
-        : `Clip ${scene.number} aceptado: quedo en la cola del motor (render_jobs), con sus referencias. El motor se conecta en la fase siguiente.`,
+        : `Clip ${scene.number} aceptado y despachado al motor: generando (esto tarda minutos). El video aparecera en su inspector.`,
     )
   }
 
@@ -535,8 +626,8 @@ export default function ProjectStudioPanel() {
     }
     setProducing(false)
     setProduceMsg(
-      (ok ? `${ok} clip(s) en la cola del motor (render_jobs). El motor se conecta en la fase siguiente.` : "La compuerta no acepto ningun clip.") +
-        (errors.length ? ` Rechazados: ${errors.join(" · ")}` : ""),
+      (ok ? `${ok} clip(s) despachados al motor: generando. Los videos iran apareciendo en cada inspector.` : "La compuerta no acepto ningun clip.") +
+        (errors.length ? ` Con problema: ${errors.join(" · ")}` : ""),
     )
   }
 
@@ -1708,6 +1799,50 @@ export default function ProjectStudioPanel() {
                         >
                           Aprobar plan de este clip
                         </button>
+                      )}
+                    </div>
+
+                    <div className={`${cardCls} p-4 space-y-3`}>
+                      <p className="flex items-center gap-2 text-sm font-semibold text-white">
+                        <Clapperboard className="h-4 w-4 text-sky-400" /> Producción
+                      </p>
+                      {selected.video_url ? (
+                        <>
+                          {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+                          <video
+                            src={selected.video_url}
+                            controls
+                            className="w-full rounded-lg bg-black"
+                          />
+                          <a
+                            href={selected.video_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-xs text-sky-300 hover:text-sky-200 underline"
+                          >
+                            Abrir el video en grande
+                          </a>
+                        </>
+                      ) : selected.job_status === "running" ? (
+                        <p className="text-xs text-amber-300">
+                          El motor está generando este clip... puede tardar varios minutos. Esta
+                          vista se actualiza sola.
+                        </p>
+                      ) : selected.job_status === "queued" ? (
+                        <p className="text-xs text-slate-400">
+                          En la cola del motor: aún no se despacha (el motor no está conectado o
+                          sigue ocupado).
+                        </p>
+                      ) : selected.job_status === "error" ? (
+                        <p className="text-xs text-red-400">
+                          El último intento marcó error en el motor. Revisa el mensaje de producción
+                          y vuelve a producir.
+                        </p>
+                      ) : (
+                        <p className="text-xs text-slate-400">
+                          Sin producir todavía. Con el plan aprobado y guardado, «Producir este
+                          clip» lo manda al motor MiniMax-H3.
+                        </p>
                       )}
                     </div>
 
