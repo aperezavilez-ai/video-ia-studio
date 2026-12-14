@@ -66,12 +66,22 @@ export async function callMeaiChain(opts: {
   const failures: string[] = []
   const startedAt = Date.now()
   const perAttempt = opts.attemptMs ?? 20_000
+  // El PRIMER modelo de la cadena recibe una ventana mayor (35 s): es el
+  // rapido del roster y en dias lentos del proveedor responde entre 20 y
+  // 35 s -- con 20 s planos moria a mitad de respuesta y la cadena quemaba
+  // el presupuesto en los respaldos (visto en produccion el 2026-12-14:
+  // los 3 modelos "sin respuesta en el intento" desde el panel mientras
+  // una sonda con ventana efectiva mayor entraba en 20 s). Los respaldos
+  // conservan la ventana corta: si el primero no entro en 35 s, lo util es
+  // probar suerte rapido con los demas, no esperarlos igual.
 
-  for (const model of chain) {
+  for (let idx = 0; idx < chain.length; idx++) {
+    const model = chain[idx]
     const remaining = opts.budgetMs - (Date.now() - startedAt)
     if (remaining < 4_000) break
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), Math.min(perAttempt, remaining))
+    const cap = idx === 0 ? Math.max(perAttempt, 35_000) : perAttempt
+    const timer = setTimeout(() => controller.abort(), Math.min(cap, remaining))
     try {
       const response = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
