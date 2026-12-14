@@ -24,6 +24,7 @@ import {
   FileText,
   Image as ImageIcon,
   User,
+  Upload,
 } from "lucide-react"
 
 interface Scene {
@@ -182,6 +183,10 @@ export default function ProjectStudioPanel() {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([])
   const [chatInput, setChatInput] = useState("")
   const [chatBusy, setChatBusy] = useState(false)
+  const [refUploading, setRefUploading] = useState(false)
+  const [refError, setRefError] = useState("")
+  const [produceMsg, setProduceMsg] = useState("")
+  const [producing, setProducing] = useState(false)
   const chatBoxRef = useRef<HTMLDivElement | null>(null)
   const [viewTab, setViewTab] = useState<"canvas" | "tablero">("canvas")
 
@@ -458,6 +463,81 @@ export default function ProjectStudioPanel() {
     })
     setSavedSuccess(true)
     setTimeout(() => setSavedSuccess(false), 2500)
+  }
+
+  // Referencias: sube la foto a Supabase Storage (ruta del servidor) y la
+  // URL queda en characters.image del registro, que ya viaja a la base.
+  const uploadReference = async (characterId: string, file: File) => {
+    setRefUploading(true)
+    setRefError("")
+    try {
+      const form = new FormData()
+      form.append("file", file)
+      form.append("characterId", characterId)
+      const res = await fetch(`/api/projects/${projectId}/reference`, { method: "POST", body: form })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok) throw new Error(data.detail || "No se pudo subir la foto")
+      const next = characters.map((c) =>
+        String(c.id) === characterId ? { ...c, image: data.url } : c,
+      )
+      setCharacters(next)
+      writeRecord({ characters: next })
+    } catch (e: any) {
+      setRefError(e?.message || "Error al subir la foto")
+    } finally {
+      setRefUploading(false)
+    }
+  }
+
+  // Compuerta (Fase 4): el servidor decide contra la base. Aqui solo se
+  // pide; si el clip no esta aprobado y guardado, la ruta lo rechaza.
+  const produceScene = async (scene: Scene): Promise<string | null> => {
+    try {
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId, sceneId: scene.id }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && data.ok) return null
+      return `Clip ${scene.number}: ${data.detail || `HTTP ${res.status}`}`
+    } catch {
+      return `Clip ${scene.number}: sin respuesta del servidor`
+    }
+  }
+
+  const handleProduceOne = async (scene: Scene) => {
+    setProducing(true)
+    setProduceMsg(`Enviando el clip ${scene.number} a la compuerta...`)
+    const err = await produceScene(scene)
+    setProducing(false)
+    setProduceMsg(
+      err
+        ? err
+        : `Clip ${scene.number} aceptado: quedo en la cola del motor (render_jobs), con sus referencias. El motor se conecta en la fase siguiente.`,
+    )
+  }
+
+  const handleProduceAll = async () => {
+    const approved = scenes.filter((s) => s.approved)
+    if (!approved.length) {
+      setProduceMsg("Ningun clip aprobado todavia: aprueba al menos un plan (y guarda) para producir.")
+      return
+    }
+    setProducing(true)
+    setProduceMsg(`Enviando ${approved.length} clip(s) aprobados a la compuerta...`)
+    let ok = 0
+    const errors: string[] = []
+    for (const s of approved) {
+      const err = await produceScene(s)
+      if (err) errors.push(err)
+      else ok++
+    }
+    setProducing(false)
+    setProduceMsg(
+      (ok ? `${ok} clip(s) en la cola del motor (render_jobs). El motor se conecta en la fase siguiente.` : "La compuerta no acepto ningun clip.") +
+        (errors.length ? ` Rechazados: ${errors.join(" · ")}` : ""),
+    )
   }
 
   const applyDirectorActions = (actions: any[]): { patch: Record<string, unknown>; resumen: string } => {
@@ -1347,11 +1427,12 @@ export default function ProjectStudioPanel() {
                     Preparar todo el guion
                   </button>
                   <button
-                    disabled
-                    title="Se activa en la fase del motor"
-                    className="flex items-center gap-1.5 px-4 py-2 bg-[#16171c]/70 border border-white/[0.07] rounded-full text-sm text-slate-500 cursor-not-allowed"
+                    onClick={handleProduceAll}
+                    disabled={producing}
+                    title="Envia los clips aprobados a la cola del motor; el servidor verifica cada aprobacion contra la base"
+                    className="flex items-center gap-1.5 px-4 py-2 bg-[#16171c]/90 border border-white/10 hover:border-sky-600 disabled:opacity-50 rounded-full text-sm text-slate-200 backdrop-blur transition-colors"
                   >
-                    <Lock className="h-3.5 w-3.5" /> Producir el alcance
+                    <Clapperboard className="h-3.5 w-3.5" /> {producing ? "Produciendo..." : "Producir el alcance"}
                   </button>
                   <button
                     disabled
@@ -1361,6 +1442,12 @@ export default function ProjectStudioPanel() {
                     <Lock className="h-3.5 w-3.5" /> Montar lo producido
                   </button>
                 </div>
+
+                {produceMsg && (
+                  <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-20 max-w-xl px-4 py-2 bg-[#14161b]/95 border border-sky-800/60 rounded-xl text-xs text-sky-200 shadow-[0_14px_36px_rgba(0,0,0,0.5)] backdrop-blur">
+                    {produceMsg}
+                  </div>
+                )}
 
                 <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1 bg-[#14161b]/90 border border-white/10 rounded-xl shadow-[0_14px_36px_rgba(0,0,0,0.5)] ring-1 ring-white/[0.04] p-1 backdrop-blur">
                   <button
@@ -1518,6 +1605,32 @@ export default function ProjectStudioPanel() {
                         <p className="text-xs">Sin foto de referencia en la biblia</p>
                       </div>
                     )}
+                    <label
+                      className={`flex items-center justify-center gap-2 px-3 py-2 rounded-md text-sm border transition-colors ${
+                        refUploading
+                          ? "bg-white/[0.03] text-slate-500 border-white/10 cursor-wait"
+                          : "bg-white/[0.05] hover:bg-[#26272c] text-white border-[#3a3b41] cursor-pointer"
+                      }`}
+                    >
+                      <Upload className="h-4 w-4" />
+                      {refUploading
+                        ? "Subiendo foto..."
+                        : selectedCharacter.image
+                          ? "Cambiar foto de referencia"
+                          : "Subir foto de referencia"}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={refUploading}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0]
+                          if (f) uploadReference(String(selectedCharacter.id), f)
+                          e.target.value = ""
+                        }}
+                      />
+                    </label>
+                    {refError && <p className="text-xs text-red-400">{refError}</p>}
                     <p className="text-base font-semibold text-white">{selectedCharacter.name}</p>
                     {selectedCharacter.role && <p className="text-sm text-sky-300">{selectedCharacter.role}</p>}
                     {selectedCharacter.appearance && (
@@ -1579,6 +1692,13 @@ export default function ProjectStudioPanel() {
                             className="text-xs text-slate-400 hover:text-white underline"
                           >
                             Quitar aprobación
+                          </button>
+                          <button
+                            onClick={() => handleProduceOne(selected)}
+                            disabled={producing}
+                            className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-medium rounded-md transition-colors"
+                          >
+                            {producing ? "Enviando..." : "Producir este clip"}
                           </button>
                         </div>
                       ) : (
