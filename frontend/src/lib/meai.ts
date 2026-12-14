@@ -18,9 +18,15 @@ export function meaiApiKey(): string {
   return process.env.MEAI_API_KEY || ""
 }
 
+// Roster REAL de ME AI de Luis (correccion suya del 2026-12-12): solo hay
+// 3 modelos dados de alta -- claude-sonnet-4.6, glm-5.2 y deepseek-v4-pro.
+// claude-haiku-4.5 NO esta activo en su cuenta: aparecia en el catalogo de
+// la consola pero su llave lo rechaza con 403, y un eslabon muerto en la
+// cadena solo gasta tiempo. glm-5.2 va primero: es el mas rapido y estable
+// del dia; sonnet respalda con calidad; deepseek cierra.
 const DEFAULT_CHAINS: Record<string, string[]> = {
-  chat: ["claude-haiku-4.5", "glm-5.2", "deepseek-v4-pro"],
-  analyze: ["glm-5.2", "claude-haiku-4.5", "deepseek-v4-pro"],
+  chat: ["glm-5.2", "claude-sonnet-4.6", "deepseek-v4-pro"],
+  analyze: ["glm-5.2", "claude-sonnet-4.6", "deepseek-v4-pro"],
 }
 
 export function modelChain(purpose: "chat" | "analyze"): string[] {
