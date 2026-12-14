@@ -59,7 +59,7 @@ function mergeEnrichment(base: ScriptAnalysisResult, enriched: ScriptAnalysisRes
 async function enrichWithMeai(base: ScriptAnalysisResult): Promise<ScriptAnalysisResult> {
   if (!meaiApiKey()) return base
 
-  const compactClips = base.clips.slice(0, 16).map((c) => ({
+  const compactClips = base.clips.slice(0, 30).map((c) => ({
     number: c.number,
     slugline: c.slugline,
     summary: c.summary,

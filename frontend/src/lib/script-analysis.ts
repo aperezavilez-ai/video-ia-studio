@@ -230,8 +230,15 @@ export type RawSceneChunk = {
   body: string
 }
 
+// Encabezados de escena. Ademas del formato clasico (INT./EXT./ESCENA N)
+// reconoce TOMA N, que es como Luis encabeza las escenas en sus guiones
+// ("Toma 1.- En el rancho exterior dia."). EST exige el punto (EST.) a
+// proposito: como EST.? a secas, la expresion caso una sola vez en todo
+// EL NUEVO CARTEL FINAL -- la linea de dialogo "Esta bien, yo nomas
+// digo..." (el \b ASCII cae entre la T y la a acentuada) -- y ese falso
+// encabezado colapso el guion entero en 1 sola "escena".
 const SLUGLINE_RE =
-  /^(?:\s*(?:\d+[A-Z]?\s*[.\-–—:]?\s*)?(?:INT\.?\/EXT\.?|INT\.?|EXT\.?|I\/E\.?|EST\.?|ESCENA\s+\d+)\b.*)$/gim
+  /^(?:\s*(?:\d+[A-Z]?\s*[.\-–—:]?\s*)?(?:INT\.?\/EXT\.?|INT\.?|EXT\.?|I\/E\.?|EST\.|ESCENA\s+\d+|TOMA\s+\d+)\b.*)$/gim
 
 export function splitScriptIntoRawScenes(scriptText: string, maxClips = 18): RawSceneChunk[] {
   const text = scriptText.replace(/\r\n/g, "\n").trim()
@@ -309,13 +316,17 @@ export function buildHeuristicAnalysis(
   scriptText: string,
   opts: { title?: string; genre?: string; duration?: string } = {},
 ): ScriptAnalysisResult {
-  const maxClips = opts.duration === "largo" ? 30 : opts.duration === "medio" ? 20 : 14
+  const maxClips = opts.duration === "largo" ? 48 : opts.duration === "medio" ? 36 : 30
   const raw = splitScriptIntoRawScenes(scriptText, maxClips)
   const clips: ScriptClip[] = raw.map((scene, idx) => {
     const dialogues = guessDialogues(scene.body)
     const characters_present = Array.from(new Set(dialogues.map((d) => d.character)))
-    const location = scene.slugline.replace(/^(INT\.?\/EXT\.?|INT\.?|EXT\.?|I\/E\.?)\s*/i, "").split("-")[0]?.trim() || "Locación"
-    const time_of_day = /-+\s*(D[IÍ]A|NOCHE|ATARDECER|AMANECER|TARDE|MAÑANA)/i.exec(scene.slugline)?.[1] || "DÍA"
+    const cleanSlug = scene.slugline
+      .replace(/^(INT\.?\/EXT\.?|INT\.?|EXT\.?|I\/E\.?)\s*/i, "")
+      .replace(/^TOMA\s+\d+\s*[-–—.:]*\s*/i, "")
+      .trim()
+    const location = cleanSlug.split(/\s+-\s+/)[0]?.replace(/\.+$/, "").trim() || "Locación"
+    const time_of_day = /\b(D[IÍ]A|NOCHE|ATARDECER|AMANECER|TARDE|MAÑANA)\b/i.exec(scene.slugline)?.[1]?.toUpperCase() || "DÍA"
     const camera = {
       shot_type: idx === 0 ? "wide" : idx % 3 === 0 ? "close-up" : "medium",
       movement: idx % 4 === 0 ? "dolly" : "static",
@@ -354,7 +365,60 @@ export function buildHeuristicAnalysis(
     }
   })
 
-  const characterNames = Array.from(new Set(clips.flatMap((c) => c.characters_present)))
+  // El reparto que el propio guion declara en su primera pagina
+  // ("Personajes: ...") es la lista autoritativa: el censo por dialogos
+  // solo ve a quien habla en los primeros 2500 caracteres de cada bloque
+  // y dejaba fuera a personajes declarados que hablan tarde o poco (en
+  // EL NUEVO CARTEL FINAL detectaba 3 de 11). Se fusionan ambos: primero
+  // el declarado, con su grafia original, y encima cualquier voz que el
+  // censo encuentre y el declarado no traiga.
+  const normName = (n: string) =>
+    n.toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim()
+  const declaredNames: string[] = []
+  const castMatch = scriptText.match(/personajes\s*:?\s*\n([\s\S]{0,600}?)(?=\n\s*(?:TOMA\s+\d+|INT\.?|EXT\.?|ESCENA\s+\d+)\b)/i)
+  if (castMatch) {
+    for (const part of castMatch[1].split(/[,\.\n]/)) {
+      const name = part.trim().replace(/^(el|la|los|las)\s+/i, (m) => m.toLowerCase())
+      if (name.length >= 2 && name.length <= 40 && !/^(by|por|guion|historia)\b/i.test(name)) {
+        declaredNames.push(name.replace(/^el\s+/i, "El ").replace(/^la\s+/i, "La "))
+      }
+    }
+  }
+  const spokenNames = Array.from(new Set(clips.flatMap((c) => c.characters_present)))
+  // Los encabezados de dialogo traen erratas del propio guion (LENADRA por
+  // LEANDRA, LA MARICANELA por EL MARICANELA): una voz que difiere de un
+  // nombre declarado solo en el articulo o en una transposicion de letras
+  // ES ese personaje declarado, no uno nuevo.
+  const bareName = (n: string) => normName(n).replace(/^(EL|LA|LOS|LAS)\s+/, "")
+  const damerau = (a: string, b: string): number => {
+    const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) =>
+      Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)),
+    )
+    for (let i = 1; i <= a.length; i++) {
+      for (let j = 1; j <= b.length; j++) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+          d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1)
+        }
+      }
+    }
+    return d[a.length][b.length]
+  }
+  const declaredBare = declaredNames.map(bareName)
+  const seenNorm = new Set<string>()
+  const characterNames: string[] = []
+  for (const name of [...declaredNames, ...spokenNames]) {
+    const k = normName(name)
+    if (!k || seenNorm.has(k)) continue
+    const bare = bareName(name)
+    const isTypoOfDeclared =
+      !declaredNames.includes(name) &&
+      declaredBare.some((db) => db === bare || (bare.length >= 5 && damerau(db, bare) <= 1))
+    if (isTypoOfDeclared) continue
+    seenNorm.add(k)
+    characterNames.push(name)
+  }
   const characters: ScriptCharacter[] = characterNames.map((name) => ({
     name,
     role: "Personaje",
