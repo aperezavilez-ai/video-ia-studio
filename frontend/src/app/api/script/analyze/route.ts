@@ -11,7 +11,7 @@ import { callMeaiChain, meaiApiKey } from "@/lib/meai"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
-export const maxDuration = 60
+export const maxDuration = 300
 
 function jsonError(detail: string, status = 500) {
   return NextResponse.json({ ok: false, detail }, { status })
@@ -74,8 +74,8 @@ async function enrichWithMeai(base: ScriptAnalysisResult): Promise<ScriptAnalysi
     const result = await callMeaiChain({
       purpose: "analyze",
       temperature: 0.2,
-      budgetMs: 50_000,
-      attemptMs: 20_000,
+      budgetMs: 230_000,
+      attemptMs: 100_000,
       messages: [
         { role: "system", content: SCRIPT_ENRICH_SYSTEM_PROMPT },
         {

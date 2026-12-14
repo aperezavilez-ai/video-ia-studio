@@ -8,7 +8,7 @@ import { callMeaiChain, meaiApiKey } from "@/lib/meai"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
-export const maxDuration = 60
+export const maxDuration = 300
 
 type ChatMessage = { role: string; content: string }
 
@@ -207,8 +207,8 @@ export async function POST(req: NextRequest) {
         messages: convo,
         temperature: 0.4,
         maxTokens: 1800,
-        budgetMs: 50_000,
-        attemptMs: 20_000,
+        budgetMs: 230_000,
+        attemptMs: 100_000,
       })
       content = result.payload?.choices?.[0]?.message?.content || ""
     } catch (e) {
@@ -233,7 +233,7 @@ export async function POST(req: NextRequest) {
         lastUser,
       )
     if (!extracted.actions.length && pideCambio) {
-      const remaining = 57_000 - (Date.now() - startedAt)
+      const remaining = 280_000 - (Date.now() - startedAt)
       if (remaining > 8_000) {
         try {
           const follow = await callMeaiChain({
@@ -250,7 +250,7 @@ export async function POST(req: NextRequest) {
             temperature: 0.2,
             maxTokens: 900,
             budgetMs: remaining,
-            attemptMs: 15_000,
+            attemptMs: 60_000,
           })
           const followContent = follow.payload?.choices?.[0]?.message?.content || ""
           if (followContent && !followContent.includes("SIN_ACCIONES")) {
